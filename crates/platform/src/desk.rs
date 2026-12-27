@@ -237,7 +237,7 @@ fn fit_windows(old: Area, new: Area) {
     }
 }
 /// All windows, front first.
-fn windows() -> Vec<HWND> {
+pub(crate) fn windows() -> Vec<HWND> {
     unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
         unsafe { &mut *(l.0 as *mut Vec<HWND>) }.push(h);
         true.into()

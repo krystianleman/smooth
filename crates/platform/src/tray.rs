@@ -613,8 +613,12 @@ pub fn start(post: Post<Event>) {
         }
         SetTimer(Some(h), RAISE, 2000, None);
         // Posted, not sent: a program that is just asking this window for something would get it in the middle of that. An app bar gives up
-        // its place then, and does not ask for a new one.
-        let _ = PostMessageW(Some(HWND_BROADCAST), RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
+        // its place then, and does not ask for a new one. To each window by itself, as posting to HWND_BROADCAST leaves out those that have
+        // an owner, such as the bars that keep themselves off the taskbar.
+        let created = RegisterWindowMessageW(w!("TaskbarCreated"));
+        for w in crate::desk::windows() {
+            let _ = PostMessageW(Some(w), created, WPARAM(0), LPARAM(0));
+        }
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);
