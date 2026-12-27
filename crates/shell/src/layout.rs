@@ -20,7 +20,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Szyfrowizer) || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
@@ -143,6 +143,20 @@ mod tests {
         }
         let width = bar::size(&st, &sh, ctx, Island::Tray).0;
         assert!(width > 42.0 && width <= ctx.w * 0.2);
+    }
+
+    #[test]
+    fn szyfrowizer_is_there_only_while_it_works() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let original = islands(&st, &sh, &mut ctx, None);
+        let pill = st.cfg.bar.order.iter().position(|i| *i == Island::Pill).unwrap();
+        st.cfg.bar.order.insert(pill, Island::Szyfrowizer);
+        assert_eq!(islands(&st, &sh, &mut ctx, None), original);
+        st.szyfrowizer = smooth_platform::szyfrowizer::Jobs::parse("SzyfroWizer: Bardzo długa nazwa archiwum ze zdjęciami.szw 43%, b.zip 1%");
+        let shown = islands(&st, &sh, &mut ctx, None);
+        let w = shown.iter().find(|i| i.0 == Island::Szyfrowizer).unwrap().1.w;
+        assert!(w > 60.0 && w < 300.0, "{w}");
     }
 
     #[test]

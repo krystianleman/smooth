@@ -35,6 +35,8 @@ pub enum Msg {
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    /// Widżet SzyfroWizera, gdy trwa w nim zadanie.
+    Szyfrowizer(Option<os::szyfrowizer::Jobs>),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
@@ -198,6 +200,7 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
 pub struct StatsAsk {
     pub disks: bool,
     pub disk_activity: bool,
+    pub gpu: bool,
     pub top: Option<bool>,
 }
 
@@ -207,14 +210,21 @@ pub fn stats(link: &Link) -> Sender<StatsAsk> {
     let link = link.clone();
     thread("stats", move || {
         let mut s = os::stats::Sampler::default();
+        let mut listed = None::<(Instant, bool)>;
         while let Ok(mut ask) = rx.recv() {
             while let Ok(next) = rx.try_recv() {
                 ask = next;
             }
-            let now = s.sample(ask.disks, ask.disk_activity);
+            let now = s.sample(ask.disks, ask.disk_activity, ask.gpu);
             let list = match ask.top {
-                Some(m) => Some(s.top(6, m)),
+                // Lista procesów jest droga, więc najwyżej raz na sekundę.
+                Some(m) if listed.is_some_and(|(at, by)| by == m && at.elapsed() < Duration::from_millis(900)) => None,
+                Some(m) => {
+                    listed = Some((Instant::now(), m));
+                    Some(s.top(6, m))
+                }
                 None => {
+                    listed = None;
                     s.clear_top();
                     None
                 }

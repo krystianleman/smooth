@@ -172,6 +172,8 @@ pub enum Act {
     EndProcess(u32),
     Window(isize),
     ShowDesktop,
+    /// Otwórz okno SzyfroWizera.
+    Szyfrowizer,
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),
@@ -387,6 +389,7 @@ pub struct State {
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
+    pub szyfrowizer: Option<os::szyfrowizer::Jobs>,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -475,6 +478,7 @@ impl State {
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),
+            szyfrowizer: None,
             top: vec![],
             notes: vec![],
             notes_denied: false,

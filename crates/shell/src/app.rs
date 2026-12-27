@@ -129,6 +129,7 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
+    pub szyfrowizer: Sender<os::szyfrowizer::Cmd>,
     pub clips: Sender<()>,
     pub loader: Loader,
 }
@@ -203,6 +204,8 @@ pub struct App {
     pub revealed: Option<isize>,
     pub game: bool,
     visible: bool,
+    /// Wyspa SzyfroWizera jest na pasku, więc jego własny widżet jest zbędny.
+    replaced: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
     used: (String, i64),
@@ -271,6 +274,7 @@ impl App {
             light: power::brightness(link.post(Msg::Screens)),
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
+            szyfrowizer: os::szyfrowizer::start(link.post(Msg::Szyfrowizer)),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
         };
@@ -312,6 +316,7 @@ impl App {
             revealed: None,
             game: false,
             visible: true,
+            replaced: false,
             listening: None,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
@@ -492,22 +497,22 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
                 Tick::Stats,
-                if self.st.cpu.len() < 2 {
-                    250
-                } else if widget.is_some() {
-                    1000
-                } else {
-                    2000
-                },
+                if self.st.cpu.len() < 2 { 250 } else { 500 },
             );
         } else if !stats {
             self.cancel(Tick::Stats);
+        }
+        // Bez zadania zostaje, jak było: następnym razem widżet schowa się od razu.
+        let replaced = !self.run.trial && self.screens.iter().any(|s| s.island(Island::Szyfrowizer).is_some());
+        if self.st.szyfrowizer.is_some() && replaced != self.replaced {
+            self.replaced = replaced;
+            let _ = self.to.szyfrowizer.send(os::szyfrowizer::Cmd::Cover(replaced));
         }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
@@ -568,6 +573,7 @@ impl App {
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
+                    gpu: widget == Some(Island::Gpu) || bar && self.st.cfg.bar.order.contains(&Island::Gpu),
                     top: match widget {
                         Some(Island::Memory) => Some(true),
                         Some(Island::Cpu) => Some(false),
@@ -1004,10 +1010,10 @@ impl App {
             Msg::Stats(s, top) => {
                 st.cpu.push_back(s.cpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
-                while st.cpu.len() > 60 {
+                while st.cpu.len() > 120 {
                     st.cpu.pop_front();
                 }
-                while st.traffic.len() > 60 {
+                while st.traffic.len() > 120 {
                     st.traffic.pop_front();
                 }
                 st.stats = s;
@@ -1015,6 +1021,10 @@ impl App {
                     st.top = t;
                 }
                 self.dirty |= topic::STATS;
+            }
+            Msg::Szyfrowizer(j) => {
+                st.szyfrowizer = j;
+                self.dirty |= topic::SZYFROWIZER;
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Dragged => self.drag_on(),
@@ -1730,7 +1740,7 @@ impl App {
                 self.st.screen_day = 0;
                 self.screen_time();
             }
-            What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network) => {
+            What::Widget(Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network) => {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }
@@ -2220,6 +2230,7 @@ impl App {
         audio::stop_listening();
         keys::stop();
         tray::stop();
+        os::szyfrowizer::stop(&self.to.szyfrowizer);
         self.screens.clear();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));

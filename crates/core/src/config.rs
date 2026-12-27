@@ -105,6 +105,9 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    /// Postęp zadań SzyfroWizera; bez zadania jej nie ma.
+    Szyfrowizer,
+    Gpu,
 }
 
 impl Island {
@@ -122,6 +125,8 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::Szyfrowizer,
+        Island::Gpu,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {

@@ -79,10 +79,20 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
+            // Na wyspie nazwa jest skrócona.
+            Island::Szyfrowizer => Some(s.detail.clone()),
             _ => None,
         };
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+}
+
+/// Wolne miejsce dotyczy pierwszego dysku, aktywność – najbardziej obciążonego.
+fn disk(st: &State) -> Option<&smooth_platform::stats::Disk> {
+    match st.cfg.bar.disk {
+        DiskShows::Free => st.stats.disks.first(),
+        DiskShows::Activity => st.stats.busiest(),
+    }
 }
 
 /// What an island says, in words.
@@ -91,7 +101,8 @@ fn detail(st: &State, i: Island) -> String {
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
         Island::Cpu => percent(s.cpu),
-        Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
+        Island::Gpu => s.busiest_gpu().map_or(String::new(), |g| format!("{}: {}", g.name, percent(g.busy))),
+        Island::Disk => disk(st).map_or(String::new(), |d| match st.cfg.bar.disk {
             DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
         }),
@@ -102,6 +113,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Szyfrowizer => st.szyfrowizer.as_ref().map_or(String::new(), |j| j.all.clone()),
         _ => String::new(),
     }
 }
@@ -133,6 +145,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         }),
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
+        Island::Gpu => w("GPU"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -140,6 +153,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
+        Island::Szyfrowizer => Some((super::settings::island_name(i).into(), Act::Szyfrowizer)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -267,6 +281,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Szyfrowizer if st.szyfrowizer.is_none() => return,
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
@@ -340,14 +355,22 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(8.0);
             f.add(52.0, |ui, r| {
                 let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                while h.len() < 30 {
+                while h.len() < 60 {
                     h.insert(0, 0.0);
                 }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
+                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 60..], 1.6, load_color(&c, v), true);
             });
         }
+        Island::Gpu => {
+            let v = st.stats.busiest_gpu().map_or(0.0, |g| g.busy);
+            gauge(f, v, g::SCREEN);
+            f.gap(8.0);
+            f.text("GPU", 12.5, 400, c.dim);
+            f.gap(5.0);
+            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+        }
         Island::Disk => {
-            let d = st.stats.disks.first().cloned().unwrap_or_default();
+            let d = disk(st).cloned().unwrap_or_default();
             match st.cfg.bar.disk {
                 DiskShows::Free => {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
@@ -360,6 +383,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 DiskShows::Activity => {
                     gauge(f, d.busy, g::DISK);
                     f.gap(8.0);
+                    f.sized(&format!("{}:", d.letter), "W:", 12.5, 400, c.dim);
+                    f.gap(4.0);
                     f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
                 }
             }
@@ -428,6 +453,24 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
         }
+        Island::Szyfrowizer => {
+            let Some(j) = &st.szyfrowizer else { return };
+            // Tu pełny pierścień to koniec pracy, a nie przeciążenie, więc bez barw ostrzegawczych.
+            f.add(24.0, |ui, r| {
+                ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, j.done.unwrap_or(0.0), c.accent, c.track);
+                ui.p.icon(g::LOCK, r, 10.0, c.dim);
+            });
+            f.gap(8.0);
+            f.text(&short(&j.name, 22), 12.5, 400, c.dim);
+            if let Some(v) = j.done {
+                f.gap(6.0);
+                f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            }
+            if j.more > 0 {
+                f.gap(7.0);
+                f.text(&format!("+{}", j.more), 12.0, 600, c.dim);
+            }
+        }
         Island::Wallpaper => {
             f.x = 5.0;
             f.add(74.0, |ui, r| {
@@ -443,6 +486,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         _ => {}
     }
     f.gap(14.0);
+}
+
+/// Najwyżej `n` znaków, z wielokropkiem w miejscu reszty.
+fn short(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        return s.into();
+    }
+    s.chars().take(n - 1).collect::<String>().trim_end().to_string() + "…"
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.
@@ -777,6 +828,12 @@ mod tests {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let st = State::new(Default::default(), look);
         assert!(matches!(whole(&st, Island::ShowDesktop), Some((_, Act::ShowDesktop))));
+    }
+
+    #[test]
+    fn long_names_are_shortened() {
+        assert_eq!(super::short("faktury.zip", 22), "faktury.zip");
+        assert_eq!(super::short("żółć żółć", 6), "żółć…");
     }
 
     #[test]

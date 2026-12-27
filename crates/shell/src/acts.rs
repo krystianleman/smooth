@@ -129,6 +129,9 @@ impl App {
                 wins::activate(h);
             }
             Act::ShowDesktop => self.show_desktop(),
+            Act::Szyfrowizer => {
+                let _ = self.to.szyfrowizer.send(smooth_platform::szyfrowizer::Cmd::Press);
+            }
             Act::CloseWindow(h) => {
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);
