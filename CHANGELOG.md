@@ -17,6 +17,8 @@ those who use Smooth: what they will notice, in plain words.
 
 - The islands for memory, processor, graphics card, disks and network keep their width, whatever they show. The bar no longer moves when a
   number gets longer, from 90% to 100% for example.
+- Bars of other programs keep their place at the edge of the screen when Smooth starts. Now and then one lost it, and maximised windows went
+  under it.
 
 ## 0.6.1
 
