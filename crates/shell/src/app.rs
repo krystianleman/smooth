@@ -255,6 +255,11 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
 
+/// Is this window there to be seen?
+pub fn can_have_keys(h: isize) -> bool {
+    h != 0 && wins::exists(h) && !wins::hidden(h)
+}
+
 /// The way to another virtual desktop.
 pub struct Going {
     pub turn: u64,
@@ -1136,9 +1141,9 @@ impl App {
                 self.desktops(v, show);
             }
             Msg::System(i, mode, code, said) => self.system_answered(i, mode, code, &said),
-            Msg::Arrived(turn, there) => {
+            Msg::Arrived(turn, there, front) => {
                 if let Some(g) = self.going.take_if(|g| g.turn == turn) {
-                    self.reached(&g, there);
+                    self.reached(&g, there, front);
                 }
             }
             Msg::Recent(v) => {
@@ -1794,30 +1799,58 @@ impl App {
         if show {
             self.desks_show = Some(self.desks_asked);
         }
-        self.desks.get_or_insert_with(|| jobs::Desks::new(&self.link)).ask(self.desks_asked);
+        if !self.desks.as_ref().is_some_and(|d| d.ask(self.desks_asked)) {
+            let new = jobs::Desks::new(&self.link);
+            new.ask(self.desks_asked);
+            self.desks = Some(new);
+        }
     }
     /// The way to a desktop is over. Now somebody gets the keyboard, which nobody has had since the view closed.
-    fn reached(&mut self, g: &Going, there: bool) {
+    fn reached(&mut self, g: &Going, there: bool, top: isize) {
         if !there {
             self.say(tr("Windows did not allow it"), "");
         }
-        if self.run.hands_off || self.shown.panel.is_some() {
+        if self.run.hands_off {
             return;
         }
-        if there && g.window != 0 {
-            return wins::activate(g.window);
+        // The window that was chosen, or the one from before if we are still where we were.
+        let chosen = Some(if there { g.window } else { g.before }).filter(|w| can_have_keys(*w));
+        if self.shown.panel.is_some() {
+            // Opened on the way. It has the keyboard, and gives it back to this one.
+            if !can_have_keys(self.before) {
+                self.before = chosen.unwrap_or(top);
+            }
+            return;
+        }
+        if let Some(w) = chosen.filter(|_| there) {
+            return wins::activate(w);
         }
         let front = wins::foreground();
         let ours = self.screens.iter().any(|s| s.input == front);
-        if !ours && front != 0 && !wins::hidden(front) {
+        if !ours && can_have_keys(front) && !wins::is_desktop(front) {
             // Windows has chosen somebody already, or the user has.
             return;
         }
         self.windows();
-        let back = Some(g.before).filter(|w| !there && *w != 0 && wins::exists(*w) && !wins::hidden(*w));
-        if let Some(w) = back.or_else(|| self.st.wins.iter().find(|w| !w.minimized).map(|w| w.hwnd)) {
+        let first = || if there { Some(top).filter(|w| can_have_keys(*w)) } else { self.first_window() };
+        if let Some(w) = chosen.or_else(first) {
             wins::activate(w);
         }
+    }
+    /// The front one of those that can be seen here.
+    fn first_window(&self) -> Option<isize> {
+        self.st.wins.iter().find(|w| !w.minimized && can_have_keys(w.hwnd)).map(|w| w.hwnd)
+    }
+    /// The way to another desktop does not count any more. Whom the keyboard is due to, or 0.
+    pub fn turn_back(&mut self) -> isize {
+        let Some(g) = self.going.take() else { return 0 };
+        smooth_platform::desktops::turn();
+        g.before
+    }
+    /// The user has chosen this window. A way that is not over yet must not take the keyboard from it.
+    pub fn bring(&mut self, h: isize) {
+        self.turn_back();
+        wins::activate(h);
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
@@ -1907,13 +1940,8 @@ impl App {
         self.switch_cursor = None;
         self.dirty |= topic::VIEW;
         self.later(Tick::Trim, 5000);
-        let mine = wins::foreground();
-        if back && self.before != 0 && self.screens.iter().any(|s| s.input == mine) {
-            // The window that was in front may be the one that was just closed.
-            let next = Some(self.before).filter(|w| wins::exists(*w)).or_else(|| self.st.wins.iter().find(|w| !w.minimized && wins::exists(w.hwnd)).map(|w| w.hwnd));
-            if let Some(w) = next {
-                wins::activate(w);
-            }
+        if back {
+            self.give_back();
         }
         self.before = 0;
         if self.game {
@@ -1921,6 +1949,22 @@ impl App {
                 screen.vanish(true);
             }
         }
+    }
+    /// If the keyboard is with us, return it to whoever had it.
+    pub fn give_back(&mut self) {
+        let mine = wins::foreground();
+        // Without Explorer nobody else looks after it if we do not know whose it is, or if that one is on another desktop by now.
+        if self.run.shell && !self.run.hands_off && !can_have_keys(self.before) {
+            self.before = self.first_window().unwrap_or(0);
+        }
+        if self.before != 0 && self.screens.iter().any(|s| s.input == mine) {
+            // The window that was in front may be the one that was just closed.
+            let next = Some(self.before).filter(|w| wins::exists(*w)).or_else(|| self.st.wins.iter().find(|w| !w.minimized && wins::exists(w.hwnd)).map(|w| w.hwnd));
+            if let Some(w) = next {
+                wins::activate(w);
+            }
+        }
+        self.before = 0;
     }
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;

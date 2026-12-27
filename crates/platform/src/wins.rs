@@ -133,12 +133,23 @@ fn owner_of(h: HWND) -> Owner {
 
 /// The windows of all desktops, front to back, and whether each is hidden from this one.
 pub fn everywhere(lister: &Lister) -> Vec<(Win, bool)> {
-    let all = lister.find(|h| {
-        // The empty frame of an app of the Store that sleeps.
-        let asleep = || class(h) == "ApplicationFrameWindow" && unsafe { FindWindowExW(Some(h), None, w!("Windows.UI.Core.CoreWindow"), None) }.is_err();
-        listed(h) && !(cloaked(h) && asleep())
-    });
-    all.into_iter().map(|w| (hidden(w.hwnd), w)).map(|(hidden, w)| (w, hidden)).collect()
+    lister.find(on_any).into_iter().map(|w| (hidden(w.hwnd), w)).map(|(hidden, w)| (w, hidden)).collect()
+}
+/// The same without asking anybody who they are.
+pub fn handles() -> Vec<isize> {
+    crate::desk::windows().into_iter().filter(|h| on_any(*h)).map(id).collect()
+}
+fn on_any(h: HWND) -> bool {
+    // The empty frame of an app of the Store that sleeps.
+    let asleep = || class(h) == "ApplicationFrameWindow" && unsafe { FindWindowExW(Some(h), None, w!("Windows.UI.Core.CoreWindow"), None) }.is_err();
+    listed(h) && !(cloaked(h) && asleep())
+}
+/// The background with the icons.
+pub fn is_desktop(h: isize) -> bool {
+    matches!(class(hwnd(h)).as_str(), "Progman" | "WorkerW")
+}
+pub fn iconic(h: isize) -> bool {
+    unsafe { IsIconic(hwnd(h)).as_bool() }
 }
 /// Is it on another desktop, or not shown for some other reason?
 pub fn hidden(h: isize) -> bool {

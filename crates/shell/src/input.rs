@@ -1062,10 +1062,15 @@ impl App {
                 if self.panel() == Some(&What::Desktops) {
                     self.close(true);
                 } else if self.desks_show.take().is_none() {
-                    // Pressed twice before there was an answer, it stays closed.
-                    self.going = None;
-                    smooth_platform::desktops::turn();
+                    // Whoever would get the keyboard at the end of the way gets it when this closes.
+                    let due = self.turn_back();
+                    if due != 0 && !crate::app::can_have_keys(self.before) {
+                        self.before = due;
+                    }
                     self.look_at_desktops(true);
+                } else if self.panel().is_none() && self.shown.menu.is_none() {
+                    // Pressed twice before there was an answer, it stays closed.
+                    self.give_back();
                 }
             }
             Key::Tray => {
@@ -1105,7 +1110,7 @@ impl App {
                 let to = self.st.switch.get(self.st.selected).copied();
                 self.end_switch(to.is_none());
                 if let Some(h) = to {
-                    wins::activate(h);
+                    self.bring(h);
                 }
             }
         }

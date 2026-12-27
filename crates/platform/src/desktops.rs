@@ -5,7 +5,9 @@
 //! Right. The interface inside Windows that could do it gets another id and other functions with every other version.
 use crate::util::{data_dir, hwnd, local_now, reg_bytes, reg_text};
 use crate::wins::{Lister, Win};
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::sync::mpsc::channel;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::{Result, GUID};
@@ -43,6 +45,15 @@ fn now() -> (Vec<u128>, Option<usize>) {
     read(&get("VirtualDesktopIDs"), &get("CurrentVirtualDesktop"))
 }
 
+/// Which desktop is seen: what the registry has, unless all windows that are seen agree on another one. `seen`: their desktops.
+fn whereabouts(registry: Option<usize>, seen: &[usize]) -> Option<usize> {
+    let first = seen.first().copied();
+    match registry {
+        Some(r) if seen.contains(&r) || seen.iter().any(|s| Some(*s) != first) => Some(r),
+        _ => first.or(registry),
+    }
+}
+
 /// The desktop a window belongs to. What is seen is here, wherever it says it is: some windows are on all of them. What is hidden is
 /// on another desktop, or it is an app that Windows keeps ready and nobody has opened.
 fn place(hidden: bool, on: Option<u128>, ids: &[u128], here: usize) -> Option<usize> {
@@ -70,22 +81,31 @@ pub struct Looker {
 impl Looker {
     /// All desktops with their windows. It asks another process, so not for the thread of the interface.
     pub fn look(&mut self) -> View {
-        let (ids, here) = now();
         let manager = manager();
+        let find = || {
+            let (ids, registry) = now();
+            let ask = |w: &(Win, bool)| if ids.len() > 1 { on(&manager, w.0.hwnd) } else { Ok(0) };
+            let windows: Vec<_> = crate::wins::everywhere(&self.lister).into_iter().map(|w| (ask(&w), w)).collect();
+            let seen: Vec<usize> = windows.iter().filter(|w| !w.1 .1).filter_map(|w| ids.iter().position(|i| Some(i) == w.0.as_ref().ok())).collect();
+            let here = whereabouts(registry, &seen);
+            (here == registry, ids, windows, here.unwrap_or(0))
+        };
+        // On the way from one to another they do not agree for a moment.
+        let (since, mut found) = (Instant::now(), find());
+        while !found.0 && since.elapsed() < Duration::from_millis(300) {
+            std::thread::sleep(Duration::from_millis(20));
+            found = find();
+        }
+        let (_, ids, windows, here) = found;
         let mut trouble = manager.as_ref().err().map(|e| format!("no IVirtualDesktopManager: {:?}", e.code()));
-        let windows = crate::wins::everywhere(&self.lister);
-        // Any window that is seen tells which desktop this is, should the registry not.
-        let seen = || windows.iter().filter(|w| !w.1).find_map(|w| ids.iter().position(|i| Some(*i) == on(&manager, w.0.hwnd).ok()));
-        let here = here.or_else(seen).unwrap_or(0);
         let named = |id: &u128| reg_text(HKEY_CURRENT_USER, &format!(r"{KEY}\Desktops\{{{:?}}}", GUID::from_u128(*id)), "Name").unwrap_or_default();
         let mut all: Vec<Desktop> = ids.iter().map(|id| Desktop { id: *id, name: named(id), here: false, windows: vec![] }).collect();
         if all.is_empty() {
             all.push(Desktop { id: 0, name: String::new(), here: true, windows: vec![] });
         }
         all[here].here = true;
-        for (w, hidden) in windows {
-            let at = if hidden && ids.len() > 1 { on(&manager, w.hwnd) } else { Ok(0) };
-            if let Err(e) = &at {
+        for (at, (w, hidden)) in windows {
+            if let Some(e) = at.as_ref().err().filter(|_| hidden) {
                 // A window that has nothing to do with desktops is no trouble.
                 if e.code() != TYPE_E_ELEMENTNOTFOUND {
                     trouble.get_or_insert_with(|| format!("GetWindowDesktopId: {:?}", e.code()));
@@ -156,48 +176,76 @@ fn wait(time: u64, done: impl Fn() -> bool) -> bool {
     true
 }
 
-/// Go to a desktop, unless it is the one that is seen, and wait until `window` is there, unless it is 0. Nobody gets the keyboard yet. It
-/// takes a moment, so not for the thread of the interface.
-pub fn go(turn: u64, id: u128, here: bool, window: isize) -> Went {
-    let _one = ROAD.lock().unwrap_or_else(|e| e.into_inner());
+/// Which window is on which of the desktops, those left out that are on all of them. Nothing if Windows takes too long to answer.
+fn places() -> Vec<(isize, u128)> {
+    let (tx, rx) = channel();
+    crate::util::thread("places", move || {
+        let (manager, ids) = (manager(), now().0);
+        let all = crate::wins::handles().into_iter().filter_map(|w| Some((w, on(&manager, w).ok()?)));
+        let _ = tx.send(all.filter(|w| ids.contains(&w.1)).collect());
+    });
+    rx.recv_timeout(Duration::from_secs(1)).unwrap_or_else(|_| {
+        note("no answer in a second about where the windows are");
+        vec![]
+    })
+}
+
+/// Go to a desktop, unless it is the one that is seen, and wait until `window` is there, unless it is 0. Nobody gets the keyboard yet:
+/// with the answer comes the front window there, or 0. It takes a moment, so not for the thread of the interface.
+pub fn go(turn: u64, id: u128, here: bool, window: isize) -> (Went, isize) {
     let wanted = || TURN.load(SeqCst) == turn;
     // The key that chose it is still down. The window would get it next, and with Ctrl and Win it is something else.
     let free = wait(2000, || !wanted() || !crate::keys::choosing());
     if !wanted() {
-        return Went::Dropped;
+        return (Went::Dropped, 0);
     }
+    let mut known = vec![];
     if !here {
         if !free || crate::desk::quiet() {
             note("a key is held down, or this is a check: not going anywhere");
-            return Went::Stayed;
+            return (Went::Stayed, 0);
         }
-        let manager = manager();
-        let hidden = crate::wins::everywhere(&Lister::default()).into_iter().filter(|w| w.1);
-        let hidden = hidden.filter_map(|(w, _)| Some((w.hwnd, on(&manager, w.hwnd).ok()?))).collect();
-        let went = travel(id, &Real { hidden, wanted: &wanted });
+        // Asked before the road is ours: who gets no answer must not be in the way of others.
+        known = places();
+        let _one = ROAD.lock().unwrap_or_else(|e| e.into_inner());
+        let went = travel(id, &Real { known: &known, shown: Default::default(), wanted: &wanted });
         if went != Went::There {
-            return went;
+            return (went, 0);
         }
     }
     if window != 0 {
-        wait(600, || !crate::wins::hidden(window));
+        wait(600, || !wanted() || !crate::wins::hidden(window));
     }
-    if wanted() { Went::There } else { Went::Dropped }
+    if !wanted() {
+        return (Went::Dropped, 0);
+    }
+    // One that Windows has not put away yet would take us back.
+    let stays = |w: isize| known.iter().find(|k| k.0 == w).is_none_or(|k| k.1 == id);
+    let front = crate::wins::handles().into_iter().find(|w| stays(*w) && !crate::wins::hidden(*w) && !crate::wins::iconic(*w));
+    (Went::There, front.unwrap_or(0))
 }
 
 /// What a way needs of Windows.
 trait World {
     /// The desktops, and which is seen, as the registry has it.
     fn now(&self) -> (Vec<u128>, Option<usize>);
-    /// Is a window seen now that was hidden on that desktop when we left?
+    /// Which desktop is seen before the first step, by the windows as well.
+    fn start(&self) -> Option<usize>;
+    /// Is a window of that desktop seen now that was hidden before the last press?
     fn seen(&self, on: u128) -> bool;
+    /// Are all windows of that desktop hidden now that were seen before the last press?
+    fn left(&self, on: u128) -> bool;
+    /// Wait until the windows of all other desktops are hidden.
+    fn settle(&self, on: u128);
     fn press(&self, right: bool) -> bool;
     fn wanted(&self) -> bool;
     fn pause(&self);
     fn note(&self, text: &str);
 }
 struct Real<'a> {
-    hidden: Vec<(isize, u128)>,
+    known: &'a [(isize, u128)],
+    /// Those that were seen before the last press.
+    shown: RefCell<Vec<isize>>,
     wanted: &'a dyn Fn() -> bool,
 }
 impl World for Real<'_> {
@@ -205,9 +253,32 @@ impl World for Real<'_> {
         now()
     }
     fn seen(&self, on: u128) -> bool {
-        self.hidden.iter().any(|(w, d)| *d == on && crate::wins::exists(*w) && !crate::wins::hidden(*w))
+        let shown = self.shown.borrow();
+        self.seen_now().any(|(w, d)| d == on && !shown.contains(&w))
+    }
+    fn left(&self, on: u128) -> bool {
+        let shown = self.shown.borrow();
+        let mut were = self.known.iter().filter(|(w, d)| *d == on && shown.contains(w) && crate::wins::exists(*w)).peekable();
+        were.peek().is_some() && were.all(|w| crate::wins::hidden(w.0))
+    }
+    fn start(&self) -> Option<usize> {
+        let look = || {
+            let (ids, registry) = now();
+            let seen: Vec<usize> = self.seen_now().filter_map(|w| ids.iter().position(|i| *i == w.1)).collect();
+            (registry, whereabouts(registry, &seen))
+        };
+        // On the way from one to another they do not agree for a moment.
+        if !wait(300, || !self.wanted() || { let (registry, at) = look(); at == registry }) {
+            let (registry, at) = look();
+            self.note(&format!("the registry says {registry:?}, the windows {at:?}"));
+        }
+        look().1
+    }
+    fn settle(&self, on: u128) {
+        wait(600, || !self.wanted() || self.seen_now().all(|w| w.1 == on));
     }
     fn press(&self, right: bool) -> bool {
+        *self.shown.borrow_mut() = self.seen_now().map(|w| w.0).collect();
         wait(2000, || !(self.wanted)() || !crate::keys::choosing()) && (self.wanted)() && crate::keys::next_desktop(right)
     }
     fn wanted(&self) -> bool {
@@ -221,16 +292,23 @@ impl World for Real<'_> {
     }
 }
 
+impl Real<'_> {
+    fn seen_now(&self) -> impl Iterator<Item = (isize, u128)> + '_ {
+        self.known.iter().copied().filter(|(w, _)| crate::wins::exists(*w) && !crate::wins::hidden(*w))
+    }
+}
+
 /// One desktop after the other, as with the keyboard. After each step look whether Windows followed: in the registry, or by the windows.
 fn travel(id: u128, w: &impl World) -> Went {
-    let (ids, mut at) = w.now();
-    for _ in 0..ids.len() * 2 {
+    let (steps, mut at) = (w.now().0.len() * 2, w.start());
+    for _ in 0..steps {
         let (ids, was) = w.now();
         let (Some(to), Some(here)) = (ids.iter().position(|i| *i == id), at) else {
             w.note(&format!("{} desktops, this one or the chosen one is not among them", ids.len()));
             return Went::Stayed;
         };
         if to == here {
+            w.settle(id);
             return Went::There;
         }
         let next = if to > here { here + 1 } else { here - 1 };
@@ -244,10 +322,11 @@ fn travel(id: u128, w: &impl World) -> Went {
         }
         at = None;
         for _ in 0..100 {
-            let followed = w.now().1 == Some(next);
-            if followed || w.seen(ids[next]) {
+            // If it said so before the press already, it is not to be trusted.
+            let followed = w.now().1 == Some(next) && was != Some(next);
+            if followed || w.seen(ids[next]) || w.left(ids[here]) {
                 if !followed {
-                    w.note(&format!("from {here} to {to}: windows of {next} are seen, the registry still says {was:?}"));
+                    w.note(&format!("from {here} to {to}: by the windows this is {next}, the registry still says {was:?}"));
                 }
                 at = Some(next);
                 break;
@@ -290,6 +369,8 @@ mod tests {
         registry: Cell<usize>,
         follows: bool,
         shows: bool,
+        /// There are no windows on the others, only on the one it begins with.
+        empty: Option<usize>,
         /// Takes this many presses.
         takes: Cell<usize>,
         presses: Cell<usize>,
@@ -303,7 +384,17 @@ mod tests {
             (IDS.to_vec(), Some(self.registry.get()))
         }
         fn seen(&self, on: u128) -> bool {
-            self.shows && IDS[self.real.get()] == on
+            self.shows && self.empty.is_none() && IDS[self.real.get()] == on
+        }
+        fn left(&self, on: u128) -> bool {
+            self.shows && self.empty.is_none_or(|e| IDS[e] == on) && IDS[self.real.get()] != on
+        }
+        fn start(&self) -> Option<usize> {
+            let seen = self.shows && self.empty.is_none_or(|e| e == self.real.get());
+            whereabouts(self.now().1, &if seen { vec![self.real.get()] } else { vec![] })
+        }
+        fn settle(&self, on: u128) {
+            assert_eq!(IDS[self.real.get()], on);
         }
         fn press(&self, right: bool) -> bool {
             if self.takes.get() == 0 {
@@ -327,7 +418,7 @@ mod tests {
     }
     fn fake(at: usize, follows: bool, shows: bool) -> Fake {
         let n = Cell::new;
-        Fake { real: n(at), registry: n(at), follows, shows, takes: n(99), presses: n(0), dropped: 99, notes: n(0) }
+        Fake { real: n(at), registry: n(at), follows, shows, empty: None, takes: n(99), presses: n(0), dropped: 99, notes: n(0) }
     }
     #[test]
     fn the_way_to_a_desktop() {
@@ -340,6 +431,15 @@ mod tests {
         // The registry stays behind, but the windows tell.
         let f = fake(0, false, true);
         assert_eq!((travel(30, &f), f.real.get(), f.presses.get(), f.notes.get()), (Went::There, 2, 2, 2));
+        // It has stayed behind for long: the windows tell where the way begins, and what it says on the way does not count.
+        for (to, presses) in [(0, 2), (1, 1), (2, 0), (3, 1)] {
+            let f = fake(2, false, true);
+            f.registry.set(0);
+            assert_eq!((travel(IDS[to], &f), f.real.get(), f.presses.get()), (Went::There, to, presses));
+        }
+        // To an empty desktop: those of the last one are gone.
+        let f = Fake { empty: Some(1), ..fake(1, false, true) };
+        assert_eq!((travel(30, &f), f.real.get(), f.presses.get()), (Went::There, 2, 1));
         // Nothing tells: after one step it is over.
         let f = fake(0, false, false);
         assert_eq!((travel(30, &f), f.presses.get(), f.notes.get()), (Went::Stayed, 1, 1));
@@ -355,7 +455,16 @@ mod tests {
         // An earlier way does not begin, and leaves the later one alone.
         let (first, second) = (turn(), turn());
         assert!(second > first);
-        assert_eq!(go(first, 10, true, 0), Went::Dropped);
+        assert_eq!(go(first, 10, true, 0), (Went::Dropped, 0));
+    }
+    #[test]
+    fn which_desktop_is_seen() {
+        assert_eq!(whereabouts(Some(1), &[]), Some(1), "an empty one");
+        assert_eq!(whereabouts(Some(1), &[1, 1]), Some(1));
+        assert_eq!(whereabouts(Some(1), &[2, 2]), Some(2));
+        assert_eq!(whereabouts(Some(1), &[2, 1]), Some(1));
+        assert_eq!(whereabouts(Some(1), &[2, 0]), Some(1), "they do not agree");
+        assert_eq!((whereabouts(None, &[2, 0]), whereabouts(None, &[])), (Some(2), None));
     }
     #[test]
     fn where_a_window_is() {

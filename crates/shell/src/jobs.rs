@@ -55,7 +55,8 @@ pub enum Msg {
     /// What a script said: which entry of the list, what it was asked, its exit code and its words.
     System(usize, smooth_core::system::Mode, Option<i32>, String),
     /// The way to a desktop is over; `true` when Windows got there.
-    Arrived(u64, bool),
+    /// Which way it was, whether it led there, and the front window there or 0.
+    Arrived(u64, bool, isize),
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
@@ -317,8 +318,9 @@ impl Desks {
         });
         Desks(tx)
     }
-    pub fn ask(&self, number: u64) {
-        let _ = self.0.send(number);
+    /// Is there still somebody to answer?
+    pub fn ask(&self, number: u64) -> bool {
+        self.0.send(number).is_ok()
     }
 }
 /// One after the other, so that the last choice is the one that stays.
@@ -335,8 +337,8 @@ pub fn windows_theme(dark: Option<bool>) {
 pub fn go_to_desktop(link: &Link, turn: u64, id: u128, here: bool, window: isize) {
     let link = link.clone();
     thread("desktop", move || {
-        let went = os::desktops::go(turn, id, here, window);
-        link.send(Msg::Arrived(turn, went == os::desktops::Went::There));
+        let (went, front) = os::desktops::go(turn, id, here, window);
+        link.send(Msg::Arrived(turn, went == os::desktops::Went::There, front));
     });
 }
 pub fn recent(link: &Link) {
