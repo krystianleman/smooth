@@ -77,8 +77,6 @@ struct Reading {
     mem: u64,
     /// Idle time and clock of each drive, by its number.
     drives: HashMap<u32, (i64, i64)>,
-    /// Czas pracy silników kart w 100 ns, według karty i numeru silnika.
-    engines: HashMap<(i64, u32), i64>,
 }
 
 /// Średnie z okna.
@@ -116,27 +114,13 @@ fn drive_busy(r: &VecDeque<Reading>, n: u32) -> f32 {
     seen.next().zip(seen.next_back()).map_or(0.0, |(a, b)| busy(a, b))
 }
 
-/// Średnia zajętość karty: najbardziej obciążony z jej silników.
-fn gpu_busy(r: &VecDeque<Reading>, card: i64) -> f32 {
-    let Some(last) = r.back() else { return 0.0 };
-    let mut most = 0.0f32;
-    for (engine, now) in last.engines.iter().filter(|e| e.0 .0 == card) {
-        let Some((at, was)) = r.iter().find_map(|x| Some((x.at, x.engines.get(engine)?))) else { continue };
-        let time = (last.at - at).as_nanos() as f64 / 100.0;
-        if time > 0.0 {
-            most = most.max(((now - was) as f64 / time).clamp(0.0, 1.0) as f32);
-        }
-    }
-    most
-}
-
 #[derive(Default)]
 pub struct Sampler {
     /// Odczyty z ostatnich 5 s, od najstarszego.
     readings: VecDeque<Reading>,
     /// Dyski z numerem napędu; odświeżane rzadziej niż liczniki.
     disks: Option<(Instant, Vec<(Disk, Option<u32>)>)>,
-    cards: Vec<Card>,
+    gpus: Gpus,
     /// `(creation_time, kernel + user)` per PID for `top()`.
     per_process: HashMap<u32, (u64, u64)>,
     process_total: u64,
@@ -181,20 +165,10 @@ impl Sampler {
             }
         }
         let list = list.to_vec();
-        let mut engines = HashMap::new();
-        if gpu {
-            // Po aktualizacji sterownika karta ma nowy numer, a stary przestaje odpowiadać.
-            if self.cards.is_empty() || self.cards.iter().any(|c| engine_time(c.luid, 0).is_none()) {
-                self.cards = cards();
-            }
-            for c in &self.cards {
-                engines.extend((0..c.engines).filter_map(|n| Some(((luid_no(c.luid), n), engine_time(c.luid, n)?))));
-            }
-        }
-        // Po odczytach dysków i kart, bo czas musi pasować do ich liczników.
+        let gpus = if gpu { self.gpus.sample() } else { vec![] };
+        // Po odczytach dysków, bo czas musi pasować do ich liczników.
         let now = Instant::now();
-        self.add(Reading { at: now, cpu: cpu_times(), net: traffic(), mem: m.ullTotalPhys - m.ullAvailPhys, drives, engines });
-        let gpus = if gpu { self.cards.iter().map(|c| Gpu { name: c.name.clone(), busy: gpu_busy(&self.readings, luid_no(c.luid)) }).collect() } else { vec![] };
+        self.add(Reading { at: now, cpu: cpu_times(), net: traffic(), mem: m.ullTotalPhys - m.ullAvailPhys, drives });
         let v = means(&self.readings);
         let disks = list.into_iter().map(|(d, n)| Disk { busy: n.map_or(0.0, |n| drive_busy(&self.readings, n)), ..d }).collect();
         Stats { cpu: v.cpu, mem_used: v.mem, mem_total: m.ullTotalPhys, disks, gpus, down: v.down, up: v.up }
@@ -280,14 +254,122 @@ fn process_cpu(old: Option<(u64, u64)>, created: u64, used: u64, dt: u64) -> f32
     }
 }
 
-#[derive(Clone)]
 struct Card {
     luid: LUID,
     name: String,
     engines: u32,
 }
-fn luid_no(l: LUID) -> i64 {
-    (l.HighPart as i64) << 32 | l.LowPart as i64
+/// Silnik karty (3D, kopiowanie, wideo…) i jego ostatnie odczyty: kiedy i ile dotąd pracował, w 100 ns.
+struct Engine {
+    luid: LUID,
+    node: u32,
+    seen: VecDeque<(Instant, i64)>,
+}
+impl Engine {
+    fn add(&mut self, at: Instant, time: i64) {
+        self.seen.push_back((at, time));
+        // Jak w `Sampler::add`: najstarszy odczyt obejmuje całe okno.
+        while self.seen.get(1).is_some_and(|x| at - x.0 >= WINDOW) {
+            self.seen.pop_front();
+        }
+    }
+    fn busy(&self) -> f32 {
+        let (Some(a), Some(b)) = (self.seen.front(), self.seen.back()) else { return 0.0 };
+        let time = (b.0 - a.0).as_nanos() as f64 / 100.0;
+        if time > 0.0 {
+            ((b.1 - a.1) as f64 / time).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        }
+    }
+    /// Pracował choć raz od włączenia komputera.
+    fn used(&self) -> bool {
+        self.seen.back().is_some_and(|x| x.1 > 0)
+    }
+}
+
+/// Od takiej zajętości najbardziej obciążony silnik jest czytany za każdym razem.
+const AT_WORK: f32 = 0.005;
+/// Od takiej pozostałe mają mniejsze znaczenie, a zajęta karta odpowiada dwa razy wolniej.
+const LOADED: f32 = 0.05;
+/// Najwięcej pytań o silniki w jednym odczycie.
+const ASKS: usize = 2;
+/// Nie częściej szuka się kart, gdy któraś przestała odpowiadać.
+const SEARCH: Duration = Duration::from_secs(10);
+
+/// Zajętość kart. Jedno pytanie o silnik trwa ok. 0,4 ms, a silników bywa ponad 20 i prawie wszystkie stoją.
+/// Dlatego za każdym razem czytany jest tylko najbardziej obciążony, bo to jego widać na pasku, a pozostałe
+/// po kolei. Licznik silnika rośnie sam, więc rzadszy odczyt niczego nie gubi, a najwyżej później zauważa zmianę.
+#[derive(Default)]
+struct Gpus {
+    cards: Vec<Card>,
+    engines: Vec<Engine>,
+    searched: Option<Instant>,
+    read: Option<Instant>,
+    /// Który to odczyt.
+    turn: usize,
+}
+impl Gpus {
+    fn sample(&mut self) -> Vec<Gpu> {
+        let now = Instant::now();
+        let fresh = self.read.is_none_or(|t| now - t > BREAK);
+        let lost = self.engines.is_empty() && self.searched.is_none_or(|t| now - t >= SEARCH);
+        self.read = Some(now);
+        if fresh || lost {
+            self.search(now);
+        } else {
+            for i in self.due() {
+                let e = &mut self.engines[i];
+                match engine_time(e.luid, e.node) {
+                    Some(t) => e.add(Instant::now(), t),
+                    // Po aktualizacji sterownika karta ma nowy numer, a stary przestaje odpowiadać.
+                    None => {
+                        self.engines.clear();
+                        break;
+                    }
+                }
+            }
+        }
+        self.busy()
+    }
+    /// Wszystkie karty i pierwszy odczyt każdego silnika, który odpowiada.
+    fn search(&mut self, now: Instant) {
+        self.searched = Some(now);
+        self.cards = cards();
+        self.engines.clear();
+        for c in &self.cards {
+            self.engines.extend((0..c.engines).filter_map(|node| {
+                let t = engine_time(c.luid, node)?;
+                Some(Engine { luid: c.luid, node, seen: VecDeque::from([(Instant::now(), t)]) })
+            }));
+        }
+    }
+    /// Które silniki przeczytać teraz.
+    fn due(&mut self) -> Vec<usize> {
+        self.turn += 1;
+        let busy: Vec<f32> = self.engines.iter().map(Engine::busy).collect();
+        let top = (0..busy.len()).max_by(|a, b| busy[*a].total_cmp(&busy[*b])).filter(|i| busy[*i] >= AT_WORK);
+        let (mut used, mut unused) = (0..busy.len()).filter(|i| Some(*i) != top).partition::<Vec<_>, _>(|i| self.engines[*i].used());
+        // Najpierw te, które czekają najdłużej.
+        for list in [&mut used, &mut unused] {
+            list.sort_by_key(|i| self.engines[*i].seen.back().map(|x| x.0));
+        }
+        let loaded = top.is_some_and(|i| busy[i] >= LOADED);
+        let mut v: Vec<usize> = top.into_iter().collect();
+        if loaded && self.turn % 2 == 0 {
+            return v;
+        }
+        // Silnik, który jeszcze nigdy nie pracował, ma kolej co czwarty raz.
+        let rare = if loaded { self.turn % 8 == 1 } else { self.turn % 4 == 1 };
+        let rare = unused.into_iter().take(if used.is_empty() { ASKS } else { rare as usize });
+        v.extend(rare.chain(used).take(ASKS - v.len()));
+        v
+    }
+    /// Karta jest tak zajęta, jak najbardziej obciążony z jej silników.
+    fn busy(&self) -> Vec<Gpu> {
+        let most = |c: &Card| self.engines.iter().filter(|e| e.luid == c.luid).map(Engine::busy).fold(0.0, f32::max);
+        self.cards.iter().map(|c| Gpu { name: c.name.clone(), busy: most(c) }).collect()
+    }
 }
 fn ask_gpu(luid: LUID, what: D3DKMT_QUERYSTATISTICS_TYPE, node: u32) -> Option<D3DKMT_QUERYSTATISTICS_RESULT> {
     let mut q = D3DKMT_QUERYSTATISTICS { Type: what, AdapterLuid: luid, ..Default::default() };
@@ -422,7 +504,7 @@ mod tests {
         assert!(s.readings.iter().all(|r| r.drives.is_empty()));
     }
     fn reading(at: Instant, cpu: (u64, u64), net: Option<(u32, u64, u64)>, mem: u64) -> Reading {
-        Reading { at, cpu, net, mem, drives: HashMap::new(), engines: HashMap::new() }
+        Reading { at, cpu, net, mem, drives: HashMap::new() }
     }
     #[test]
     fn the_mean_covers_five_seconds() {
@@ -459,15 +541,72 @@ mod tests {
         }
         assert_eq!(means(&s.readings).down, 100.0);
     }
+    fn gpus(engines: &[(i32, i64)], at: Instant) -> Gpus {
+        let luid = |n| LUID { LowPart: 0, HighPart: n };
+        Gpus {
+            cards: [1, 2].map(|n| Card { luid: luid(n), name: n.to_string(), engines: 0 }).into(),
+            engines: engines.iter().enumerate().map(|(i, e)| Engine { luid: luid(e.0), node: i as u32, seen: VecDeque::from([(at, e.1)]) }).collect(),
+            ..Default::default()
+        }
+    }
     #[test]
     fn a_card_is_as_busy_as_its_busiest_engine() {
-        let (t0, mut s) = (Instant::now(), Sampler::default());
-        for i in 0..=4i64 {
+        let t0 = Instant::now();
+        let mut g = gpus(&[(1, 0), (1, 0), (2, 77)], t0);
+        for i in 1..=4i64 {
             // Pół sekundy to 5 mln jednostek: silnik 0 pracuje 20%, silnik 1 60%, druga karta stoi.
-            let engines = HashMap::from([((1, 0), i * 1_000_000), ((1, 1), i * 3_000_000), ((2, 0), 77)]);
-            s.add(Reading { engines, ..reading(t0 + Duration::from_millis(500 * i as u64), (0, 0), None, 0) });
+            for (n, t) in [(0, i * 1_000_000), (1, i * 3_000_000), (2, 77)] {
+                g.engines[n].add(t0 + Duration::from_millis(500 * i as u64), t);
+            }
         }
-        assert_eq!((gpu_busy(&s.readings, 1), gpu_busy(&s.readings, 2), gpu_busy(&s.readings, 3)), (0.6, 0.0, 0.0));
+        assert_eq!(g.busy().iter().map(|g| g.busy).collect::<Vec<_>>(), [0.6, 0.0]);
+    }
+    /// Ile razy w 24 odczytach (12 s) czytano każdy silnik, gdy pierwszy pracuje z taką zajętością.
+    fn reads(load: f64) -> Vec<u32> {
+        let t0 = Instant::now();
+        // Silniki 1–4 kiedyś pracowały, 5–7 nigdy.
+        let mut g = gpus(&[(1, 5), (1, 5), (1, 5), (2, 5), (2, 5), (1, 0), (2, 0), (2, 0)], t0);
+        g.engines[0].add(t0 + Duration::from_millis(1), 5 + (load * 10_000.0) as i64);
+        let mut reads = vec![0; 8];
+        for i in 1..=24u64 {
+            let due = g.due();
+            assert!(due.len() <= ASKS);
+            for n in due {
+                reads[n] += 1;
+                let at = t0 + Duration::from_millis(500 * i);
+                let e = &mut g.engines[n];
+                let (was, time) = *e.seen.back().unwrap();
+                let work = if n == 0 { ((at - was).as_nanos() as f64 / 100.0 * load) as i64 } else { 0 };
+                e.add(at, time + work);
+            }
+        }
+        reads
+    }
+    #[test]
+    fn the_busiest_engine_is_read_every_time_and_the_others_in_turn() {
+        for load in [0.02, 1.0] {
+            let r = reads(load);
+            assert_eq!(r[0], 24, "{load}: {r:?}");
+            assert!(r[1..].iter().all(|n| *n > 0), "{load}: {r:?}");
+        }
+        let (idle, loaded) = (reads(0.0), reads(1.0));
+        assert_eq!((idle.iter().sum::<u32>(), loaded.iter().sum::<u32>()), (48, 36));
+        assert!(idle.iter().all(|n| *n > 0), "{idle:?}");
+    }
+    #[test]
+    fn work_noticed_late_still_counts_in_full() {
+        let (t0, mut g) = (Instant::now(), gpus(&[(1, 5)], Instant::now()));
+        let e = &mut g.engines[0];
+        // Stał 4 s, potem 2 s pracował, a przeczytano go dopiero teraz.
+        e.seen = VecDeque::from([(t0, 5)]);
+        e.add(t0 + Duration::from_secs(4), 5);
+        e.add(t0 + Duration::from_secs(6), 20_000_005);
+        assert!((e.busy() - 2.0 / 6.0).abs() < 1e-6);
+        // Po całym oknie pracy średnia jest pełna.
+        for i in 1..=6i64 {
+            e.add(t0 + Duration::from_millis(6000 + 500 * i as u64), 20_000_005 + 5_000_000 * i);
+        }
+        assert_eq!(e.busy(), 1.0);
     }
     #[test]
     fn a_drive_counts_from_when_it_is_there() {

@@ -88,6 +88,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        // Wszystkie liczniki obok siebie, z zadaniem w SzyfroWizerze.
+        "bar-meters" => {
+            st.cfg.bar.disk = smooth_core::config::DiskShows::Activity;
+            st.cfg.bar.order = vec![Island::Cpu, Island::Gpu, Island::Disk, Island::Memory, Island::Network, Island::Szyfrowizer, Island::Status, Island::Pill, Island::Apps];
+            st.szyfrowizer = os::szyfrowizer::Jobs::parse("SzyfroWizer: Zdjęcia z wakacji.szw 43%, Inna czeka");
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;

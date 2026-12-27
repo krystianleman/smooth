@@ -780,6 +780,8 @@ impl Page {
 pub struct Surface {
     pub what: What,
     key: views::Key,
+    /// Co mówiła wyspa z licznikiem, gdy ją malowano.
+    reading: Option<String>,
     /// The list under the chrome changed since anyone asked: places have new numbers.
     pub swapped: bool,
     pub glass: Glass,
@@ -798,7 +800,7 @@ impl Surface {
         }
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
-        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+        let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), reading: views::bar::reading(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
         s.page.paint(cx, &s.glass, what, r, false)?;
         Ok(s)
@@ -815,6 +817,8 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
+        let reading = views::bar::reading(cx.st, what);
+        let same = dirty != views::topic::ALL && reading.is_some() && reading == self.reading;
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
@@ -849,8 +853,9 @@ impl Surface {
             let was = std::mem::replace(&mut self.page, next);
             was.leave(out)?;
             self.old.push((was, Instant::now() + out));
-        } else if sized || other || dirty & views::topics(what) != 0 {
+        } else if sized || other || !same && dirty & views::topics(what) != 0 {
             self.page.paint(cx, &self.glass, what, r, false)?;
+            self.reading = reading;
         }
         self.rect = r;
         self.glass.move_to(self.shape(cx, r), spring)

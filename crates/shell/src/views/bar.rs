@@ -95,6 +95,14 @@ fn disk(st: &State) -> Option<&smooth_platform::stats::Disk> {
     }
 }
 
+/// Słowa wyspy z licznikiem. Dopóki są te same, nie ma czego malować. Procesor ma jeszcze wykres, który się przesuwa.
+pub fn reading(st: &State, what: &What) -> Option<String> {
+    match what {
+        What::Island(i @ (Island::Memory | Island::Gpu | Island::Disk | Island::Network)) => Some(detail(st, *i)),
+        _ => None,
+    }
+}
+
 /// What an island says, in words.
 fn detail(st: &State, i: Island) -> String {
     let s = &st.stats;
