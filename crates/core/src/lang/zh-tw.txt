@@ -119,6 +119,7 @@ Unpin from Start = 從「開始」取消釘選
 What is on the bar = 工具列上的項目
 Task Manager = 工作管理員
 Restart Explorer = 重新啟動檔案總管
+Back to Windows = 返回 Windows
 Quit = 結束 Smooth
 Lock = 鎖定
 Sleep = 睡眠

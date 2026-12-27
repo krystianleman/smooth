@@ -117,6 +117,7 @@ Unpin from Start = Odepnout ze Startu
 What is on the bar = Co je na liště
 Task Manager = Správce úloh
 Restart Explorer = Restartovat Průzkumníka
+Back to Windows = Zpět do Windows
 Quit = Ukončit
 Lock = Zamknout
 Sleep = Uspat

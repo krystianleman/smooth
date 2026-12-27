@@ -75,7 +75,7 @@ fn overlay_style(ex: WINDOW_EX_STYLE) -> bool {
 }
 
 /// Would the taskbar show it?
-fn on_taskbar(h: HWND) -> bool {
+pub(crate) fn on_taskbar(h: HWND) -> bool {
     unsafe {
         if !IsWindowVisible(h).as_bool() {
             return false;

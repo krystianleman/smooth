@@ -118,6 +118,7 @@ Unpin from Start = 시작 화면에서 고정 해제
 What is on the bar = 바에 표시할 항목
 Task Manager = 작업 관리자
 Restart Explorer = 탐색기 다시 시작
+Back to Windows = Windows로 돌아가기
 Quit = 종료
 Lock = 잠금
 Sleep = 절전

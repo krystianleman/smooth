@@ -211,6 +211,7 @@ The film and the banner above are code too: see [`film`](film).
 ## Licence
 
 The program is free software under the [GNU GPL, version 3](LICENSE). `motion`, `shapes` and `compose` can be used in anything, under
-MIT or Apache 2.0. Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
+MIT or Apache 2.0. The list of app bars comes from [WinRust](https://github.com/HuhDept/WinRust), Copyright (c) 2026 Lemxy, under the
+[MIT licence](crates/core/LICENSE-MIT-WinRust). Weather data by [Open-Meteo](https://open-meteo.com), CC BY 4.0.
 
 Smooth is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.

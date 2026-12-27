@@ -117,6 +117,7 @@ Unpin from Start = Désépingler de Démarrer
 What is on the bar = Contenu de la barre
 Task Manager = Gestionnaire des tâches
 Restart Explorer = Redémarrer l'Explorateur
+Back to Windows = Revenir à Windows
 Quit = Quitter
 Lock = Verrouiller
 Sleep = Veille

@@ -1107,6 +1107,13 @@ impl App {
             VK_G => "ms-gamebar:",
             VK_I => "ms-settings:",
             VK_P => "DisplaySwitch.exe",
+            // Told where to go it stays a window, whatever else there is or is not.
+            VK_E if self.run.shell => {
+                self.close(false);
+                return util::thread("open", || {
+                    util::run("explorer.exe", util::first_folder(), false);
+                });
+            }
             VK_E => "explorer.exe",
             VK_R => {
                 self.close(false);

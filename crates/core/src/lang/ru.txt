@@ -116,6 +116,7 @@ Unpin from Start = Открепить от меню «Пуск»
 What is on the bar = Состав панели
 Task Manager = Диспетчер задач
 Restart Explorer = Перезапустить Проводник
+Back to Windows = Вернуться в Windows
 Quit = Выйти
 Lock = Заблокировать
 Sleep = Спящий режим

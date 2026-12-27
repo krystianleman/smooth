@@ -117,6 +117,7 @@ Unpin from Start = Leválasztás a Start menüről
 What is on the bar = Mi van a sávon
 Task Manager = Feladatkezelő
 Restart Explorer = Az Explorer újraindítása
+Back to Windows = Vissza a Windowshoz
 Quit = Kilépés
 Lock = Zárolás
 Sleep = Alvó állapot

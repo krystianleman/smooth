@@ -116,6 +116,7 @@ Unpin from Start = Rimuovi da Start
 What is on the bar = Contenuto della barra
 Task Manager = Gestione attività
 Restart Explorer = Riavvia Esplora risorse
+Back to Windows = Torna a Windows
 Quit = Esci
 Lock = Blocca
 Sleep = Sospendi

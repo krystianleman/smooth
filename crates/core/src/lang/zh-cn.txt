@@ -119,6 +119,7 @@ Unpin from Start = 从开始菜单取消固定
 What is on the bar = 任务栏内容
 Task Manager = 任务管理器
 Restart Explorer = 重启资源管理器
+Back to Windows = 返回 Windows
 Quit = 退出
 Lock = 锁定
 Sleep = 睡眠

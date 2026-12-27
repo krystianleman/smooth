@@ -91,15 +91,19 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if st.update.newer().is_some() {
                 v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
             }
+            let explorer = match (st.shell, st.way_back) {
+                (false, _) => Some(i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer)),
+                (true, true) => Some(i(g::RESTART, tr("Back to Windows"), Act::BackToWindows)),
+                (true, false) => None,
+            };
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
-                i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
-                None,
-                i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
+            v.extend(explorer);
+            v.extend([None, i(g::CLOSE, tr("Quit"), Act::Quit)]);
             v
         }
         Menu::Language => {
@@ -189,5 +193,27 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         }
         q.cut_left(12.0);
         ui.text(&i.label, q, 13.0, 400, col);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_shell_offers_the_way_back_instead_of_explorer() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let mut has = |shell, way_back| {
+            (st.shell, st.way_back) = (shell, way_back);
+            let v = items(&st, 0, &Menu::Bar);
+            assert!(v.windows(2).all(|w| w[0].is_some() || w[1].is_some()), "no two lines in a row");
+            let any = |f: fn(&Act) -> bool| v.iter().flatten().any(|i| f(&i.act));
+            (any(|a| matches!(a, Act::RestartExplorer)), any(|a| matches!(a, Act::BackToWindows)), any(|a| matches!(a, Act::Quit)))
+        };
+        assert_eq!(has(false, false), (true, false, true));
+        assert_eq!(has(false, true), (true, false, true), "not the shell, so nothing to come back from");
+        assert_eq!(has(true, true), (false, true, true));
+        assert_eq!(has(true, false), (false, false, true));
     }
 }

@@ -119,6 +119,7 @@ Unpin from Start = スタートからピン留めを外す
 What is on the bar = バーに表示するもの
 Task Manager = タスク マネージャー
 Restart Explorer = エクスプローラーを再起動
+Back to Windows = Windows に戻る
 Quit = 終了
 Lock = ロック
 Sleep = スリープ

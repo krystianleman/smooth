@@ -234,6 +234,8 @@ pub enum Act {
     ColorPicker,
     Quit,
     RestartExplorer,
+    /// End being the shell: Explorer comes back.
+    BackToWindows,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -356,6 +358,10 @@ pub struct State {
     /// Local time in seconds.
     pub now: i64,
     pub user: String,
+    /// There is no Explorer; we are the shell.
+    pub shell: bool,
+    /// And the program that brings Explorer back is there.
+    pub way_back: bool,
 
     pub apps: Vec<os::apps::App>,
     pub wins: Vec<os::wins::Win>,
@@ -450,6 +456,8 @@ impl State {
             accent,
             now,
             user: String::new(),
+            shell: false,
+            way_back: false,
             apps: vec![],
             wins: vec![],
             owner: Default::default(),

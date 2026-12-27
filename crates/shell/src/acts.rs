@@ -25,7 +25,22 @@ pub struct At {
     pub y: f32,
 }
 
+/// The program that starts Smooth as the shell and brings Explorer back lies next to it.
+pub fn way_back() -> Option<std::path::PathBuf> {
+    let p = std::env::current_exe().ok()?.with_file_name("w11l.exe");
+    p.is_file().then_some(p)
+}
+
 impl App {
+    /// It ends us by itself, once Explorer can come.
+    fn back_to_windows(&mut self) {
+        use std::os::windows::process::CommandExt;
+        use windows::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS};
+        let started = way_back().is_some_and(|p| std::process::Command::new(p).arg("przywroc").creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn().is_ok());
+        if !started {
+            self.say(tr("Back to Windows"), tr("That did not work"));
+        }
+    }
     pub fn show_desktop(&mut self) {
         self.close(false);
         if !taskbar::toggle_desktop() {
@@ -402,6 +417,7 @@ impl App {
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::LookForUpdate => self.look_for_update(),
+            Act::Update if self.run.shell => {}
             Act::Update => {
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
                     self.st.update.stage = Stage::Fetching(0.0);
@@ -413,7 +429,10 @@ impl App {
                 self.close(false);
                 crate::pick::colour(&self.link);
             }
+            // Just ending would leave an empty screen.
+            Act::Quit if self.run.shell && way_back().is_some() => self.back_to_windows(),
             Act::Quit => self.quit(),
+            Act::BackToWindows => self.back_to_windows(),
             Act::RestartExplorer => util::thread("explorer", || {
                 let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
                 pids.dedup();

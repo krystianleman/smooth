@@ -119,6 +119,7 @@ Unpin from Start = Başlat’tan kaldır
 What is on the bar = Çubuktakiler
 Task Manager = Görev Yöneticisi
 Restart Explorer = Dosya Gezgini’ni yeniden başlat
+Back to Windows = Windows'a dön
 Quit = Çık
 Lock = Kilitle
 Sleep = Uyku

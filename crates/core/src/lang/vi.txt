@@ -120,6 +120,7 @@ Unpin from Start = Bỏ ghim khỏi Start
 What is on the bar = Có gì trên thanh
 Task Manager = Trình quản lý tác vụ
 Restart Explorer = Khởi động lại Explorer
+Back to Windows = Quay lại Windows
 Quit = Thoát
 Lock = Khóa
 Sleep = Ngủ

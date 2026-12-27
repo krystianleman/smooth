@@ -2,6 +2,9 @@
 //!
 //! Before anything is hidden the original state is written to a file. As long as that file
 //! exists the taskbar is ours to restore: on exit, by the guard process, or on the next start.
+//!
+//! While Smooth is the shell there is no such taskbar. Then nothing here asks Explorer, and `desk` does what it would do.
+use crate::desk;
 use crate::util::data_dir;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -48,10 +51,17 @@ fn command(bar: HWND, id: usize) -> bool {
 }
 /// Hide all windows, or bring back those that were hidden. Explorer keeps track of them.
 pub fn toggle_desktop() -> bool {
+    if desk::shell() {
+        desk::toggle_desktop();
+        return true;
+    }
     explorer_bars().first().is_some_and(|b| command(*b, SHOW_DESKTOP))
 }
 /// Open the window that runs a command, and bring it to the front. Waits for it, so not for the interface.
 pub fn run_dialog() -> bool {
+    if desk::shell() {
+        return desk::run_dialog();
+    }
     let Some(bar) = explorer_bars().first().copied() else { return false };
     let mut explorer = 0;
     unsafe { GetWindowThreadProcessId(bar, Some(&mut explorer)) };
@@ -94,7 +104,7 @@ fn set_state(state: u32) {
 
 /// Whoever asks Explorer for something waits for its answer, and on some computers that takes very long. So a thread
 /// of its own does the asking, one thing after the other, and the interface never stands still for it.
-fn ask(what: impl FnOnce() + Send + 'static) {
+pub(crate) fn ask(what: impl FnOnce() + Send + 'static) {
     type Job = Box<dyn FnOnce() + Send>;
     static ASKER: OnceLock<Sender<Job>> = OnceLock::new();
     let asker = ASKER.get_or_init(|| {
@@ -130,6 +140,9 @@ pub fn hidden() -> bool {
     note().exists()
 }
 pub fn hide() {
+    if desk::shell() {
+        return;
+    }
     ask(|| {
         let state = (!hidden()).then(|| unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32);
         if state.is_some_and(|s| smooth_core::store::write_atomic(&note(), s.to_string().as_bytes()).is_err()) {
@@ -144,7 +157,7 @@ pub fn hide() {
 }
 /// Hide what Explorer has shown again.
 pub fn cover() {
-    if RETURNED.load(SeqCst) || !hidden() {
+    if desk::shell() || RETURNED.load(SeqCst) || !hidden() {
         return;
     }
     for h in explorer_bars() {
@@ -158,6 +171,9 @@ pub fn cover() {
 }
 /// After Explorer restarted: its new taskbar knows nothing of the old one.
 pub fn cover_again() {
+    if desk::shell() {
+        return;
+    }
     cover();
     ask(|| {
         if !RETURNED.load(SeqCst) && hidden() {
@@ -168,6 +184,9 @@ pub fn cover_again() {
 }
 /// Put everything back, without waiting for Explorer longer than that. The guard does what is not done by then.
 pub fn give_back(time: Duration) {
+    if desk::shell() {
+        return desk::leave(time);
+    }
     ask(restore);
     if !time.is_zero() {
         finish(time);
@@ -254,6 +273,9 @@ pub struct Strip {
 }
 impl Strip {
     pub fn new(hwnd: isize, message: u32) -> Strip {
+        if desk::shell() {
+            return Strip { hwnd };
+        }
         ask(move || {
             let mut d = data(crate::util::hwnd(hwnd));
             d.uCallbackMessage = message;
@@ -263,6 +285,9 @@ impl Strip {
     }
     pub fn set(&self, m: &crate::util::Monitor, top: bool, height: i32) {
         let rc = strip_rect(m, top, height);
+        if desk::shell() {
+            return desk::keep(self.hwnd, m, top, rc);
+        }
         let edge = if top { ABE_TOP } else { ABE_BOTTOM };
         let hwnd = self.hwnd;
         ask(move || {
@@ -277,6 +302,9 @@ impl Strip {
 impl Drop for Strip {
     fn drop(&mut self) {
         let h = self.hwnd;
+        if desk::shell() {
+            return desk::give_up(h);
+        }
         ask(move || {
             unsafe { SHAppBarMessage(ABM_REMOVE, &mut data(crate::util::hwnd(h))) };
         });

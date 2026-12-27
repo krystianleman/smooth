@@ -22,7 +22,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, desk, keys, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -148,6 +148,8 @@ pub struct Run {
     pub trial: bool,
     /// Never take the keyboard; for automatic checks.
     pub hands_off: bool,
+    /// Instead of Explorer, and not beside it.
+    pub shell: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
     pub screens: u32,
 }
@@ -254,6 +256,9 @@ impl App {
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
+        if run.shell {
+            desk::face(host);
+        }
         let (link, rx) = Link::new(host);
         let gfx = Gfx::new()?;
         gfx.shared.set_family(&cfg.look.font);
@@ -266,6 +271,8 @@ impl App {
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
+        st.shell = run.shell;
+        st.way_back = crate::acts::way_back().is_some();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -695,7 +702,7 @@ impl App {
                 self.dirty |= topic::APPS | topic::PILL;
             }
             Tick::Update => {
-                if self.st.cfg.general.updates && !self.st.update.busy() {
+                if self.st.cfg.general.updates && !self.run.shell && !self.st.update.busy() {
                     crate::update::look(&self.link);
                     self.after(Tick::Update, LOOK);
                 }
@@ -796,6 +803,8 @@ impl App {
                     self.refresh_power();
                 }
             }
+            // Then it was ourselves.
+            Ev::Explorer if self.run.shell => {}
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
@@ -1318,35 +1327,43 @@ impl App {
     }
     fn take_keys(&self) {
         let g = &self.st.cfg.general;
+        // Without Explorer nobody else opens a start menu or changes the volume.
+        let shell = self.run.shell;
+        if shell && self.run.hands_off {
+            return;
+        }
         let on = !self.run.trial && !self.game;
-        let win_only = !self.run.trial && self.game && g.win_key;
+        let win_key = g.win_key || shell;
+        let win_only = !self.run.trial && self.game && win_key;
         keys::WIN_ONLY.store(win_only, Relaxed);
-        keys::WIN.store(on && g.win_key, Relaxed);
+        keys::WIN.store(on && win_key, Relaxed);
         let alt_tab = !self.run.trial && g.alt_tab;
         keys::ALT_TAB.store(alt_tab, Relaxed);
-        keys::VOLUME.store(on && g.media_keys, Relaxed);
+        keys::VOLUME.store(shell || on && g.media_keys, Relaxed);
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
+        if shell || win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
         }
     }
+    /// Are we the only taskbar? As the shell always, whatever the settings say.
+    fn alone(&self) -> bool {
+        !self.run.trial && (self.run.shell || self.st.cfg.general.replace_taskbar)
+    }
     /// Hide the taskbar, take the keys: whatever the settings say.
     pub fn take_over(&mut self) {
         self.take_keys();
-        let g = &self.st.cfg.general;
-        let on = !self.run.trial;
-        if on && g.replace_taskbar {
+        if self.alone() {
             taskbar::hide();
             self.after(Tick::Cover, 500);
             // Better before there is a tray host of ours in between, but not at any price.
             taskbar::finish(Duration::from_millis(300));
             tray::start(self.link.post(Msg::Tray));
-        } else if on {
+        } else if !self.run.trial {
             tray::stop();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
@@ -1357,7 +1374,11 @@ impl App {
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && self.alone();
+        if self.run.shell {
+            let main = self.screens.iter().find(|s| s.m.primary).map(|s| (c.bar.edge == Edge::Top, s.area(&self.st)));
+            desk::place(main, c.bar.hide != Hide::Never);
+        }
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1502,6 +1523,9 @@ impl App {
             }
         }
         self.covered = covered;
+        if self.run.shell {
+            desk::busy(!self.covered.is_empty());
+        }
         // The settings stay open next to other windows, but not on top of a video.
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
@@ -1960,6 +1984,7 @@ impl App {
                 self.st.tray = v;
                 self.dirty |= topic::TRAY;
             }
+            tray::Event::Tasks => self.after(Tick::Windows, 40),
             tray::Event::Balloon { hwnd, title, body } => {
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
@@ -2058,7 +2083,8 @@ impl App {
         }
     }
     pub fn look_for_update(&mut self) {
-        if !self.st.update.busy() {
+        // The file of the shell is changed by whoever watches over it.
+        if !self.run.shell && !self.st.update.busy() {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;
             crate::update::look(&self.link);
@@ -2229,6 +2255,7 @@ impl App {
         self.save();
         audio::stop_listening();
         keys::stop();
+        desk::face(0);
         tray::stop();
         os::szyfrowizer::stop(&self.to.szyfrowizer);
         self.screens.clear();

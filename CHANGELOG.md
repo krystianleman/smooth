@@ -5,6 +5,12 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.6.2
 
+### New
+
+- `smooth --shell` runs Smooth in the place of Explorer, for a program that watches over it and can bring Explorer back. It keeps maximised windows
+  off the bar, finds room for the bars of other programs, and answers Win+D, Win+E, Win+R and the volume keys. The menu of the bar then has
+  “Back to Windows”. Nothing changes for those who start Smooth as before.
+
 ### Better
 
 - The islands for memory, processor, graphics card, disks and network keep their width, whatever they show. The bar no longer moves when a

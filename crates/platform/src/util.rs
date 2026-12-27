@@ -257,6 +257,13 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
 pub fn edit(path: &str) -> bool {
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
 }
+/// What Explorer opens with when it is not told where to go: this PC, or its start page.
+pub fn first_folder() -> &'static str {
+    match reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "LaunchTo") {
+        Some(1) => "shell:MyComputerFolder",
+        _ => "shell:::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}",
+    }
+}
 /// Show a file selected in its folder.
 pub fn reveal(path: &str) {
     run("explorer.exe", &format!("/select,\"{path}\""), false);

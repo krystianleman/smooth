@@ -886,7 +886,8 @@ mod tests {
                             s.gpus = vec![Gpu { busy: share, ..Default::default() }];
                             s.disks = vec![Disk { letter: if n % 2 == 0 { 'C' } else { 'W' }, free: n, total: 44_000_000_000_000, busy: share, ..Default::default() }];
                             seen.push(size(&st, &sh, ctx, i).0);
-                            for (text, likes, size, weight) in [(percent(share), &any_percent()[..], 13.0, 600), (bytes(n), &any_bytes()[..], 13.0, 600), (speed(n as f64), &any_speed()[..], 12.5, 400)] {
+                            let texts = [(percent(share), &any_percent()[..], 13.0, 600), (bytes(n), &any_bytes()[..], 13.0, 600), (speed(n as f64), &any_speed()[..], 12.5, 400)];
+                            for (text, likes, size, weight) in texts {
                                 let mut f = Flow { ui: None, sh: &sh, c: st.pal, x: 0.0, h: H };
                                 f.field(&text, likes, size, weight, st.pal.text);
                                 assert!(sh.measure(&text, size, weight, None).0 <= f.x, "{text} does not fit");

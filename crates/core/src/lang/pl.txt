@@ -116,6 +116,7 @@ Unpin from Start = Odepnij od Startu
 What is on the bar = Co jest na pasku
 Task Manager = Menedżer zadań
 Restart Explorer = Uruchom ponownie Eksploratora
+Back to Windows = Wróć do Windows
 Quit = Zakończ
 Lock = Zablokuj
 Sleep = Uśpij

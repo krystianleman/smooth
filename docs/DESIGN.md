@@ -171,6 +171,26 @@ The bar reserves its strip as an ordinary app bar, so maximised windows end abov
 When our tray host forwards an app bar message to Explorer, it re-allocates the shared `APPBARDATA` block for Explorer's process and
 copies Explorer's updated rectangle back, so in-process, elevated, and third-party app bars work without spawning helper processes.
 
+## Without Explorer
+
+`smooth --shell` is for a computer on which Smooth takes the place of Explorer. Another program starts it, watches over it and brings Explorer
+back; Smooth only has to be there. The other ways to start it are not touched by any of this.
+
+- **What the other program can rely on.** A window of class `Shell_TrayWnd` that belongs to the process means that it is ready. That window
+  answers `WM_NULL`; it has a thread to itself, so it asks the interface first and gives no answer in time once the interface has been silent for
+  eight seconds. `smooth --quit` ends it. It ends with 1 if it could not start and with 101 after a panic, and never opens a message box.
+- **One switch.** `platform/desk.rs` knows whether we are the shell. Then nothing in `platform/taskbar.rs` and `platform/tray.rs` looks for
+  Explorer's taskbar, and there is neither a guard nor an update. Whether a process `explorer.exe` exists says nothing: every folder window is one.
+- **The area of maximised windows.** The strips of our bars and those of other programs are kept in one list (`core/appbars.rs`). What they leave of
+  each screen is set with `SPI_SETWORKAREA`, once things have settled for a tenth of a second. Windows that are maximised already do not
+  follow by themselves, so they are moved. On the way out the screens are left whole.
+- **Bars of other programs.** `SHAppBarMessage` is answered from the same list: in the order they came, and ours first.
+- **`ITaskbarList`.** Our own window is the list of tasks that programs look for (`TaskbandHWND`). It understands which windows are to be left out;
+  progress, badges and buttons in previews are taken and forgotten.
+- **Keys.** Win, the volume keys and those shortcuts that Explorer would answer (Win+D, E, G, I, M, P, R and Win+Shift+S) are always ours.
+
+With `SMOOTH_TEST=1` nothing is changed that would reach beyond the desktop it runs on: no area, no keyboard hook, no place for minimised windows.
+
 ## Hiding
 
 What a screen shows of the bar is one of four things (`Side` in `shell/overlay.rs`): all of it, only the pill, only a panel in the middle
@@ -282,6 +302,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 ## Trying things
 
 - `smooth --try` starts beside the taskbar and takes no keys.
+- `smooth --shell` starts as the shell; see [Without Explorer](#without-explorer).
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
   `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.

@@ -118,6 +118,8 @@ struct On {
     /// Windows refuses the keys we would slip in. Some games see to that, even while they are minimised. Then the only
     /// way to keep its Start menu closed is not to tell it about Win at all.
     deaf: bool,
+    /// There is no Explorer to answer the shortcuts of Windows.
+    shell: bool,
 }
 
 /// The modifiers as Windows sees them.
@@ -288,6 +290,10 @@ impl Machine {
                     return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(k) };
                 }
             }
+            if on.shell && !self.hidden && !self.alt && !ctrl && of_explorer(v, self.shift) {
+                self.kept = true;
+                return Verdict { swallow: true, mask: down && !was, key: (down && !was).then_some(Key::Native(vk, self.shift)) };
+            }
             if down {
                 self.used = true;
             }
@@ -310,6 +316,11 @@ fn native(v: VIRTUAL_KEY, shift: bool) -> bool {
     } else {
         matches!(v, VK_D | VK_E | VK_G | VK_I | VK_L | VK_M | VK_P | VK_R | VK_UP | VK_DOWN)
     }
+}
+
+/// Those of them that Explorer answers. Without it nobody would; the others are up to Windows itself.
+fn of_explorer(v: VIRTUAL_KEY, shift: bool) -> bool {
+    native(v, shift) && !matches!(v, VK_L | VK_UP | VK_DOWN)
 }
 
 thread_local! {
@@ -353,6 +364,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     clips: CLIPS.load(Relaxed),
                     notes: NOTES.load(Relaxed),
                     switching: SWITCHING.load(Relaxed),
+                    shell: crate::desk::shell(),
                     // Tried out before it matters: once Windows has seen Win it is too late.
                     deaf: down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && !mask_key(),
                 };
@@ -436,7 +448,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false };
+    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false, shell: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -451,6 +463,32 @@ mod tests {
         assert!(v.iter().all(|v| !v.swallow));
     }
     #[test]
+    fn without_explorer_its_shortcuts_are_ours() {
+        const CTRL: u16 = VK_LCONTROL.0;
+        let shell = On { shell: true, ..ALL };
+        // In a game too, where only Win itself is ours.
+        for on in [shell, On { shell: true, win_only: true, win: false, clips: false, notes: false, ..ALL }] {
+            for k in [VK_D, VK_E, VK_R, VK_I, VK_P] {
+                let v = run(&mut Machine::default(), &on, &[(LWIN, true), (k.0, true), (k.0, true), (k.0, false), (LWIN, false)]);
+                assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::Native(k.0, false)) });
+                assert_eq!((v[2].key, v[2].swallow, v[3].swallow), (None, true, true), "held down it counts once");
+                assert_eq!((v[4].key, v[4].mask), (None, true), "and Win was not pressed alone");
+            }
+            let v = run(&mut Machine::default(), &on, &[(LWIN, true), (VK_LSHIFT.0, true), (0x53, true), (0x53, false)]);
+            assert_eq!(v[2].key, Some(Key::Native(0x53, true)));
+            // Locking and moving windows is up to Windows itself, and so is whatever comes with Ctrl or Alt.
+            for keys in [
+                &[(LWIN, true), (VK_L.0, true)][..],
+                &[(LWIN, true), (VK_UP.0, true)],
+                &[(CTRL, true), (LWIN, true), (VK_D.0, true)],
+                &[(LWIN, true), (ALT, true), (VK_R.0, true)],
+                &[(VK_E.0, true)],
+            ] {
+                assert!(run(&mut Machine::default(), &on, keys).iter().all(|v| *v == Verdict::default()), "{keys:?}");
+            }
+        }
+    }
+    #[test]
     fn windows_shortcuts_stay_with_windows() {
         // Win+E, Win+Shift+S
         for keys in [&[(LWIN, true), (0x45, true), (0x45, false), (LWIN, false)][..], &[(LWIN, true), (VK_LSHIFT.0, true), (0x53, true), (0x53, false), (VK_LSHIFT.0, false), (LWIN, false)]] {
@@ -459,7 +497,7 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
+        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false, shell: false };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
@@ -508,7 +546,7 @@ mod tests {
     #[test]
     fn game_switcher_works_with_or_without_start() {
         for win_only in [false, true] {
-            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, switching: false, deaf: false };
+            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, switching: false, deaf: false, shell: false };
             let mut m = Machine::default();
             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
             assert_eq!(start[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });

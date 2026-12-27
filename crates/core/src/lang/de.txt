@@ -117,6 +117,7 @@ Unpin from Start = Von Start lösen
 What is on the bar = Inhalt der Leiste
 Task Manager = Task-Manager
 Restart Explorer = Explorer neu starten
+Back to Windows = Zurück zu Windows
 Quit = Beenden
 Lock = Sperren
 Sleep = Energiesparen

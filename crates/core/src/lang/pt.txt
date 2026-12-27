@@ -120,6 +120,7 @@ Unpin from Start = Desafixar do Iniciar
 What is on the bar = O que fica na barra
 Task Manager = Gerenciador de Tarefas
 Restart Explorer = Reiniciar o Explorer
+Back to Windows = Voltar ao Windows
 Quit = Sair
 Lock = Bloquear
 Sleep = Suspender

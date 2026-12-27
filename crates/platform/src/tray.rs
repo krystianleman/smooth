@@ -1,11 +1,12 @@
 //! Notification-area icons. Programs send them to whatever window is called `Shell_TrayWnd`;
-//! this one stands in front of Explorer's, keeps a copy, and passes every message on.
+//! this one stands in front of Explorer's, keeps a copy, and passes every message on. While Smooth is the shell there is
+//! nobody to pass them to, and they are answered here.
 use crate::image::{self, Pixels};
 use crate::util::{hwnd, id, text};
 use crate::Post;
 use std::cell::RefCell;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -71,6 +72,8 @@ pub enum Event {
         title: String,
         body: String,
     },
+    /// A program wants a window of its own in the list of tasks, or out of it.
+    Tasks,
 }
 
 /// One request to add, change or remove an icon, as it travels between processes.
@@ -260,6 +263,8 @@ struct Host {
 }
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
+/// The message `ITaskbarList` sends to the list of tasks.
+static TASKS: AtomicU32 = AtomicU32::new(u32::MAX);
 
 fn explorer() -> Option<HWND> {
     crate::taskbar::explorer_bars().into_iter().next()
@@ -269,6 +274,9 @@ fn explorer() -> Option<HWND> {
 /// aborts; posted, Explorer handles it in its own loop, as it expects.
 const START_TASKBAR: u32 = 0x574;
 fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if crate::desk::shell() && m != START_TASKBAR {
+        return LRESULT(answer(m));
+    }
     let Some(h) = explorer() else { return LRESULT(0) };
     if m == START_TASKBAR {
         let _ = unsafe { PostMessageW(Some(h), m, w, l) };
@@ -279,6 +287,30 @@ fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         SendMessageTimeoutW(h, m, w, l, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 1500, Some(&mut out));
     }
     LRESULT(out as isize)
+}
+
+/// `SHQueryUserNotificationState` asks the taskbar with this. Programs hold back what they have to say if they get no answer.
+const NOTIFY_STATE: u32 = 0x4EF;
+/// What the taskbar itself would answer. Whatever nobody knows here, such as the progress on a button, is taken and forgotten.
+fn answer(m: u32) -> isize {
+    match m {
+        NOTIFY_STATE if crate::desk::is_busy() => QUNS_BUSY.0 as isize,
+        NOTIFY_STATE => QUNS_ACCEPTS_NOTIFICATIONS.0 as isize,
+        _ => 0,
+    }
+}
+/// `ITaskbarList` tells the list of tasks to leave a window out, or to take it in again. The note on the window is the one
+/// Explorer makes, so it holds for whoever is the shell next. True if that was it.
+unsafe fn listed(code: usize, window: isize) -> bool {
+    const LEFT_OUT: PCWSTR = w!("ITaskList_Deleted");
+    let w = hwnd(window);
+    unsafe {
+        match code as u32 {
+            HSHELL_WINDOWDESTROYED if IsWindow(Some(w)).as_bool() => SetPropW(w, LEFT_OUT, Some(HANDLE(1 as _))).is_ok(),
+            HSHELL_WINDOWCREATED => RemovePropW(w, LEFT_OUT).is_ok_and(|h| !h.is_invalid()),
+            _ => false,
+        }
+    }
 }
 
 #[repr(C)]
@@ -329,6 +361,24 @@ fn sh_shared() -> Option<&'static ShShared> {
     .as_ref()
 }
 
+/// Put the answer where the program that asked looks for it.
+pub(crate) fn write_shared(shared: usize, pid: u32, edge: Option<u32>, rect: [i32; 4]) -> bool {
+    let Some(sh) = sh_shared().filter(|_| shared != 0 && pid != 0) else { return false };
+    unsafe {
+        let p = (sh.lock)(shared as *mut c_void, pid) as *mut u8;
+        if p.is_null() {
+            return false;
+        }
+        // Programs of 32 bits have both in the same place.
+        if let Some(edge) = edge {
+            p.add(std::mem::offset_of!(AppBarDataV2, edge)).cast::<u32>().write_unaligned(edge);
+        }
+        p.add(std::mem::offset_of!(AppBarDataV2, rect)).cast::<[i32; 4]>().write_unaligned(rect);
+        let _ = (sh.unlock)(p as _);
+    }
+    true
+}
+
 fn appbar_needs_remarshal(cb_data: u32, msg: &AppBarMsg) -> bool {
     cb_data as usize == size_of::<AppBarMsg>() && msg.data.size as usize == size_of::<AppBarDataV2>() && msg.shared != 0 && msg.source_pid != 0
 }
@@ -338,6 +388,12 @@ fn appbar_needs_remarshal(cb_data: u32, msg: &AppBarMsg) -> bool {
 /// in-process, elevated, and third-party AppBar calls (`ABM_QUERYPOS`, `ABM_SETPOS`, etc.) all
 /// succeed and receive Explorer's updated rectangle back.
 unsafe fn forward_appbar(w: WPARAM, c: &COPYDATASTRUCT) -> LRESULT {
+    if crate::desk::shell() {
+        if c.lpData.is_null() {
+            return LRESULT(0);
+        }
+        return LRESULT(crate::desk::answer(unsafe { std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize) }));
+    }
     let raw = || forward(WM_COPYDATA, w, LPARAM(c as *const _ as isize));
     if c.lpData.is_null() || c.cbData as usize != size_of::<AppBarMsg>() {
         return raw();
@@ -387,10 +443,15 @@ unsafe fn forward_appbar(w: WPARAM, c: &COPYDATASTRUCT) -> LRESULT {
 }
 
 /// Programs look on the first taskbar for the window that keeps the list of tasks. Without it `ITaskbarList` refuses to
-/// work at all, which some programs do not survive. Explorer still has one, and a new one whenever it starts again.
+/// work at all, which some programs do not survive. Explorer still has one, and a new one whenever it starts again. Without
+/// Explorer our own window is the one.
 unsafe fn lend_tasks(h: HWND) -> isize {
     const NAME: PCWSTR = w!("TaskbandHWND");
     unsafe {
+        if crate::desk::shell() {
+            let _ = SetPropW(h, NAME, Some(HANDLE(h.0)));
+            return id(h);
+        }
         let bar = explorer();
         let real = bar.map(|e| GetPropW(e, NAME)).unwrap_or_default();
         if real != GetPropW(h, NAME) {
@@ -401,6 +462,17 @@ unsafe fn lend_tasks(h: HWND) -> isize {
 }
 
 const RAISE: usize = 1;
+
+/// Be where the taskbar is, for programs that put something next to it. Nobody sees this window.
+unsafe fn stand_there(h: HWND) {
+    let mut now = RECT::default();
+    let [l, t, r, b] = crate::desk::bar().unwrap_or_default();
+    unsafe {
+        if GetWindowRect(h, &mut now).is_ok() && [now.left, now.top, now.right, now.bottom] != [l, t, r, b] {
+            let _ = SetWindowPos(h, None, l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+}
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
@@ -441,7 +513,17 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 ok
             }
+            WM_NULL => {
+                if crate::desk::shell() {
+                    crate::desk::check_face();
+                }
+                LRESULT(0)
+            }
             WM_TIMER => {
+                if crate::desk::shell() {
+                    crate::desk::look_after();
+                    stand_there(h);
+                }
                 let bar = lend_tasks(h);
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
                 let mut first = FindWindowW(w!("Shell_TrayWnd"), None).ok();
@@ -474,6 +556,15 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 PostQuitMessage(0);
                 LRESULT(0)
             }
+            _ if crate::desk::shell() && m == TASKS.load(Relaxed) => {
+                if listed(w.0, l.0) {
+                    let post = HOST.with_borrow(|host| host.as_ref().map(|host| host.post.clone()));
+                    if let Some(p) = post {
+                        p(Event::Tasks);
+                    }
+                }
+                LRESULT(0)
+            }
             // Everything else that programs ask of the taskbar goes to the real one.
             _ if m >= WM_USER => forward(m, w, l),
             _ => DefWindowProcW(h, m, w, l),
@@ -496,6 +587,7 @@ pub fn start(post: Post<Event>) {
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
         // Programs running as administrator are allowed to talk to us, and so are the ones below.
         let _ = ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, None);
+        TASKS.store(RegisterWindowMessageW(w!("SHELLHOOK")), Relaxed);
         let bar = lend_tasks(h);
         HOST.with_borrow_mut(|host| {
             if let Some(host) = host {
