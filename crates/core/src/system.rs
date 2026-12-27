@@ -1,6 +1,7 @@
 //! Changes of Windows itself, made and undone by scripts of whoever put Smooth on this computer. A list beside the program tells which
 //! there are; `docs/SYSTEM.md` describes it. Without the list there is nothing to show.
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const LIST: &str = "system.toml";
@@ -38,6 +39,22 @@ pub enum When {
     Shell,
 }
 
+/// Words, or the same words in several languages: `{ en = "Scans", pl = "Skany" }`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Text {
+    One(String),
+    Many(BTreeMap<String, String>),
+}
+impl Text {
+    fn pick(self, language: &str) -> String {
+        match self {
+            Text::One(s) => s,
+            Text::Many(mut m) => m.remove(language).or_else(|| m.remove("en")).or_else(|| m.into_values().next()).unwrap_or_default(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Item {
@@ -62,7 +79,7 @@ impl Item {
 }
 
 /// Read the list. Paths in it start from its own folder. What is not there is not shown, and one bad entry costs only itself.
-pub fn list(text: &str, dir: &Path, shell: bool, there: impl Fn(&Path) -> bool) -> Vec<Item> {
+pub fn list(text: &str, dir: &Path, shell: bool, language: &str, there: impl Fn(&Path) -> bool) -> Vec<Item> {
     let table = text.trim_start_matches('\u{feff}').parse::<toml::Table>().unwrap_or_default();
     let all = table.get("item").and_then(|i| i.as_array()).cloned().unwrap_or_default();
     let good = |mut i: Item| {
@@ -80,7 +97,15 @@ pub fn list(text: &str, dir: &Path, shell: bool, there: impl Fn(&Path) -> bool) 
         };
         (useful && now).then_some(i)
     };
-    all.into_iter().filter_map(|v| v.try_into().ok()).filter_map(good).collect()
+    let said = |mut v: toml::Value| {
+        for (k, x) in v.as_table_mut()?.iter_mut() {
+            if matches!(k.as_str(), "name" | "about" | "warn" | "button") {
+                *x = x.clone().try_into::<Text>().ok()?.pick(language).into();
+            }
+        }
+        v.try_into::<Item>().ok()
+    };
+    all.into_iter().filter_map(said).filter_map(good).collect()
 }
 
 /// What a script said about itself.
@@ -98,13 +123,14 @@ pub enum Now {
     Failed(String),
 }
 
-/// Scripts end with 0 for done, 1 for not (all) done, 3010 for done after a restart. Each part is a line with `[TAK]` or `[NIE]` before it.
+/// Scripts end with 0 for done, 1 for not (all) done, 3010 for done after a restart. Each part is a line with `[TAK]` or `[NIE]` before it,
+/// or the same in English.
 pub fn state(code: Option<i32>, said: &str) -> Now {
-    let count = |mark: &str| said.lines().filter(|l| l.trim_start().starts_with(mark)).count();
+    let count = |a: &str, b: &str| said.lines().map(str::trim_start).filter(|l| l.starts_with(a) || l.starts_with(b)).count();
     match code {
         Some(0) => Now::On,
         Some(3010) => Now::Restart,
-        Some(1) => match (count("[TAK]"), count("[NIE]")) {
+        Some(1) => match (count("[TAK]", "[YES]"), count("[NIE]", "[NO]")) {
             (0, _) => Now::Off,
             (on, off) => Now::Partly(on, on + off),
         },
@@ -118,17 +144,20 @@ pub fn outcome(code: Option<i32>, said: &str) -> Option<String> {
 /// The line that tells most: a refusal or a failure, otherwise the last one.
 fn trouble(said: &str) -> String {
     let lines = || said.lines().map(str::trim).filter(|l| !l.is_empty());
-    let bad = lines().find(|l| l.starts_with("[ODMOWA]") || l.starts_with("[FAIL"));
+    let bad = lines().find(|l| ["[ODMOWA]", "[REFUSED]", "[FAIL"].iter().any(|m| l.starts_with(m)));
     let line = bad.or_else(|| lines().last()).unwrap_or_default();
     let line = if bad.is_some() { line.split_once(']').map_or(line, |l| l.1.trim()) } else { line };
     line.chars().take(400).collect()
 }
 
+/// Tells scripts and programs in which language to answer.
+pub const LANGUAGE: &str = "W11L_LANG";
+
 /// What PowerShell runs. A script that breaks off must not look like one that is done.
-pub fn command(script: &Path, mode: Mode) -> String {
+pub fn command(script: &Path, mode: Mode, language: &str) -> String {
     let path = script.to_string_lossy().replace('\'', "''");
     let run = format!("& '{path}' {}; $c = $LASTEXITCODE; if ($null -eq $c) {{ $c = 2 }}", mode.switch());
-    format!("$c = 2; try {{ {run} }} catch {{ Write-Host \"[FAIL] $_\" }}")
+    format!("$env:{LANGUAGE} = '{language}'; $c = 2; try {{ {run} }} catch {{ Write-Host \"[FAIL] $_\" }}")
 }
 
 #[cfg(test)]
@@ -172,17 +201,26 @@ when = "shell"
     #[test]
     fn the_list_and_what_is_left_out() {
         let there = |p: &Path| !p.ends_with("nie_ma.ps1");
-        let names = |shell| list(TEXT, Path::new(r"C:\x"), shell, there).into_iter().map(|i| i.name).collect::<Vec<_>>();
+        let names = |shell| list(TEXT, Path::new(r"C:\x"), shell, "en", there).into_iter().map(|i| i.name).collect::<Vec<_>>();
         assert_eq!(names(false), ["Skany", "Powłoka"]);
         assert_eq!(names(true), ["Skany", "Powrót"]);
-        let all = list(&format!("\u{feff}{TEXT}"), Path::new(r"C:\x"), false, there);
+        let all = list(&format!("\u{feff}{TEXT}"), Path::new(r"C:\x"), false, "en", there);
         assert_eq!((all[0].script.as_path(), all[0].modes.as_slice()), (Path::new(r"C:\x\moduly\skany.ps1"), &[Mode::State, Mode::Apply, Mode::Undo][..]));
         assert!(all[0].admin && all[0].warn == "Na pewno?" && !all[1].admin);
         assert_eq!((all[1].program.as_path(), all[1].args.as_slice()), (Path::new(r"E:\inny\w11l.exe"), &["start".to_string()][..]));
         // Nothing useful: nothing shown.
         for bad in ["", "item = 3", "[[item]]\nname = 'x'", "[[item]]\nscript = 'a.ps1'\nmodes = ['Stan']", "[[item]]\nname = 'x'\nscript = 'a.ps1'", "[[item]"] {
-            assert!(list(bad, Path::new("."), false, |_| true).is_empty(), "{bad}");
+            assert!(list(bad, Path::new("."), false, "en", |_| true).is_empty(), "{bad}");
         }
+    }
+    #[test]
+    fn in_the_language_of_the_user() {
+        let text = "[[item]]\nname = { pl = 'Skany', en = 'Scans' }\nabout = { pl = 'Tylko po polsku' }\nwarn = 'Wszędzie'\nscript = 'a.ps1'\nmodes = ['Stan']";
+        let one = |l| list(text, Path::new("."), false, l, |_| true).remove(0);
+        assert_eq!((one("pl").name, one("en").name, one("de").name), ("Skany".into(), "Scans".into(), "Scans".into()));
+        assert_eq!((one("de").about, one("en").warn), ("Tylko po polsku".into(), "Wszędzie".into()));
+        assert_eq!(state(Some(1), "[YES] a\n[NO] b"), Now::Partly(1, 2));
+        assert_eq!(outcome(Some(3), "[REFUSED] No.\nx").as_deref(), Some("No."));
     }
     #[test]
     fn what_a_script_says() {
@@ -198,7 +236,8 @@ when = "shell"
     }
     #[test]
     fn the_command_keeps_the_path_whole() {
-        let c = command(Path::new(r"C:\Ala's $x\a.ps1"), Mode::Undo);
+        let c = command(Path::new(r"C:\Ala's $x\a.ps1"), Mode::Undo, "pl");
+        assert!(c.starts_with("$env:W11L_LANG = 'pl'; "), "{c}");
         assert!(c.contains(r"& 'C:\Ala''s $x\a.ps1' -Cofnij;"), "{c}");
     }
 }

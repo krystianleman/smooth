@@ -22,8 +22,12 @@ pub struct Entry {
 pub fn entries(shell: bool) -> Vec<Entry> {
     let Ok(path) = std::env::current_exe().map(|p| p.with_file_name(system::LIST)) else { return vec![] };
     let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let items = system::list(&text, path.parent().unwrap_or(&path), shell, |p| p.is_file());
+    let items = system::list(&text, path.parent().unwrap_or(&path), shell, smooth_core::i18n::language_code(), |p| p.is_file());
     items.into_iter().map(|item| Entry { item, ..Default::default() }).collect()
+}
+
+fn refused() -> String {
+    tr("Others can change this file, so it does not run as administrator").into()
 }
 
 /// Looking takes a few seconds each, most of it waiting.
@@ -38,7 +42,7 @@ fn look(link: &Link, all: Vec<(usize, Item)>) {
         util::thread("system", move || loop {
             let next = all.lock().unwrap_or_else(|e| e.into_inner()).next();
             let Some((i, item)) = next else { return };
-            let (code, said) = scripts::run(&item.script, Mode::State, Some(PATIENCE));
+            let (code, said) = if scripts::allowed(&item.script, false) { scripts::run(&item.script, Mode::State, Some(PATIENCE)) } else { (None, refused()) };
             link.send(Msg::System(i, Mode::State, code, said));
         });
     }
@@ -79,7 +83,10 @@ impl App {
         (e.busy, e.said) = (Some(mode), None);
         let (item, link) = (e.item.clone(), self.link.clone());
         util::thread("system change", move || {
-            let (code, said) = if !item.is_script() {
+            let file = if item.is_script() { &item.script } else { &item.program };
+            let (code, said) = if !scripts::allowed(file, item.admin) {
+                (None, refused())
+            } else if !item.is_script() {
                 (scripts::program(&item.program, &item.args), String::new())
             } else if item.admin && !wins::elevated(std::process::id()) {
                 match scripts::run_as_admin(&item.script, mode) {

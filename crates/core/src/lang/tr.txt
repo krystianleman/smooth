@@ -572,3 +572,4 @@ Yes, apply = Evet, uygula
 These change Windows itself. What is applied here can be undone here. = Bunlar Windows'un kendisini değiştirir. Burada uygulanan burada geri alınabilir.
 Update Windows now = Windows'u güncelle
 Windows and its apps follow = Windows ve uygulamaları da değişir
+Others can change this file, so it does not run as administrator = Bu dosyayı başkaları değiştirebilir, bu yüzden yönetici olarak çalıştırılmaz

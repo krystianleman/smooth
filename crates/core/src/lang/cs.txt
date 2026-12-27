@@ -570,3 +570,4 @@ Yes, apply = Ano, použít
 These change Windows itself. What is applied here can be undone here. = Toto mění samotný Windows. Co zde použijete, lze zde i vrátit.
 Update Windows now = Aktualizovat Windows
 Windows and its apps follow = Windows a jeho aplikace se přepnou také
+Others can change this file, so it does not run as administrator = Tento soubor mohou změnit i jiní, proto se nespustí jako správce

@@ -572,3 +572,4 @@ Yes, apply = はい、適用する
 These change Windows itself. What is applied here can be undone here. = これらは Windows 自体を変更します。ここで適用したものは、ここで元に戻せます。
 Update Windows now = Windows を更新
 Windows and its apps follow = Windows とアプリも切り替わります
+Others can change this file, so it does not run as administrator = このファイルは他の人も変更できるため、管理者としては実行しません

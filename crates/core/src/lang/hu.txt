@@ -570,3 +570,4 @@ Yes, apply = Igen, alkalmazás
 These change Windows itself. What is applied here can be undone here. = Ezek magát a Windowst módosítják. Amit itt alkalmaz, itt vissza is vonható.
 Update Windows now = Windows frissítése
 Windows and its apps follow = A Windows és az alkalmazásai is váltanak
+Others can change this file, so it does not run as administrator = Ezt a fájlt mások is módosíthatják, ezért nem fut rendszergazdaként

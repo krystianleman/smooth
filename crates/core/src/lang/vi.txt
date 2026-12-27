@@ -573,3 +573,4 @@ Yes, apply = Có, áp dụng
 These change Windows itself. What is applied here can be undone here. = Các mục này thay đổi chính Windows. Những gì áp dụng ở đây có thể hoàn tác ở đây.
 Update Windows now = Cập nhật Windows
 Windows and its apps follow = Windows và các ứng dụng cũng đổi theo
+Others can change this file, so it does not run as administrator = Người khác có thể sửa tệp này nên tệp không chạy với quyền quản trị

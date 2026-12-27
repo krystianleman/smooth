@@ -569,3 +569,4 @@ Yes, apply = Tak, zastosuj
 These change Windows itself. What is applied here can be undone here. = To zmienia sam Windows. Co tu zastosujesz, możesz tu też cofnąć.
 Update Windows now = Aktualizuj teraz
 Windows and its apps follow = Windows i jego aplikacje też się przełączą
+Others can change this file, so it does not run as administrator = Ten plik mogą zmienić inni, więc nie uruchamia się jako administrator

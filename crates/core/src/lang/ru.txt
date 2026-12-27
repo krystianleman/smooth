@@ -569,3 +569,4 @@ Yes, apply = Да, применить
 These change Windows itself. What is applied here can be undone here. = Это меняет сам Windows. Применённое здесь можно здесь же отменить.
 Update Windows now = Обновить Windows
 Windows and its apps follow = Windows и его приложения тоже переключатся
+Others can change this file, so it does not run as administrator = Этот файл могут изменить другие, поэтому он не запускается от имени администратора

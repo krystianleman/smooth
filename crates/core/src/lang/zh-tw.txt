@@ -572,3 +572,4 @@ Yes, apply = 是，套用
 These change Windows itself. What is applied here can be undone here. = 這些項目會變更 Windows 本身。在此套用的變更也可以在此復原。
 Update Windows now = 更新 Windows
 Windows and its apps follow = Windows 及其應用程式也會切換
+Others can change this file, so it does not run as administrator = 其他人可以變更此檔案，因此不會以系統管理員身分執行

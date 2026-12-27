@@ -572,3 +572,4 @@ Yes, apply = Sí, aplicar
 These change Windows itself. What is applied here can be undone here. = Esto cambia el propio Windows. Lo que se aplica aquí se puede deshacer aquí.
 Update Windows now = Actualizar Windows
 Windows and its apps follow = Windows y sus aplicaciones también cambian
+Others can change this file, so it does not run as administrator = Otros pueden cambiar este archivo, así que no se ejecuta como administrador

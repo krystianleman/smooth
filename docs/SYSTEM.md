@@ -34,21 +34,28 @@ when = "shell"
 | `warn` | Shown before `Zastosuj` or the program, which then has to be confirmed |
 | `when` | `"explorer"`: only with Smooth beside Explorer. `"shell"`: only in its place. Left out: always |
 
+`name`, `about`, `warn` and `button` can be in several languages: `name = { en = "Scans", pl = "Skany" }`. Smooth takes its own language, otherwise
+English.
+
 Paths start from the folder of the list, or are whole. An entry whose file is not there is not shown. An entry with a mistake costs only itself.
 
 ## The scripts
 
-Windows PowerShell 5.1 runs them, unseen, one process each. What counts is the exit code:
+Windows PowerShell 5.1 runs them, unseen, one process each. The variable `W11L_LANG` has the language to answer in,
+such as `en` or `pl`; programs get it too. What counts is the exit code:
 
 | Code | `Stan` | Everything else |
 |---|---|---|
 | 0 | All of it is applied | Done |
-| 1 | Not all of it. Lines that begin with `[TAK]` and `[NIE]` are counted: “3 of 5” | It did not work |
+| 1 | Not all of it. Lines that begin with `[TAK]` and `[NIE]`, or `[YES]` and `[NO]`, are counted: “3 of 5” | It did not work |
 | 3010 | Applied, but complete only after a restart | Done, the same |
 | Others | Could not be checked | It did not work |
 
-When it did not work the page shows the line that begins with `[ODMOWA]` or `[FAIL`, or else the last one. `Stan` may take 90 seconds. Nothing else
+When it did not work the page shows the line that begins with `[ODMOWA]`, `[REFUSED]` or `[FAIL`, or else the last one. `Stan` may take 90 seconds. Nothing else
 has a limit, and it goes on when Smooth closes.
 
 If Smooth itself does not run as administrator, a change with `admin` opens a window of PowerShell, which stays open when something went wrong.
-Keep the scripts where only administrators can write: whoever can change them can do so before you allow them to run.
+
+Keep the scripts where only administrators can write, such as Program Files. Nothing runs as administrator if someone else could have changed the file,
+something beside it, or the folders on the way to it; the page then says so. The one exception is a Smooth that itself runs as administrator from such an
+open place: whoever could change the scripts could change Smooth as well.
