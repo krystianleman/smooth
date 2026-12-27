@@ -149,8 +149,11 @@ impl Bars {
         let before = self.bars.iter().take_while(|b| hwnd == 0 || b.hwnd != hwnd).filter_map(|b| b.place.as_ref());
         own.chain(before).filter(|p| p.screen == screen).fold(screen, |free, p| without(free, p.edge, p.rect))
     }
+    /// `callback`: the message it wants to hear with. Only those programs make up for themselves, since we send it in our name
+    /// and any other could make a window do something.
     pub fn add(&mut self, hwnd: isize, callback: u32) -> bool {
-        if hwnd == 0 || self.bars.iter().any(|b| b.hwnd == hwnd) {
+        const OF_PROGRAMS: std::ops::RangeInclusive<u32> = 0x400..=0xFFFF;
+        if hwnd == 0 || callback != 0 && !OF_PROGRAMS.contains(&callback) || self.bars.iter().any(|b| b.hwnd == hwnd) {
             return false;
         }
         self.bars.push(Bar { hwnd, callback, place: None });
@@ -317,7 +320,12 @@ mod tests {
             assert_eq!(b.free(0, MAIN), [0, 0, 3840, 2073]);
         }
         assert_eq!(b.set(8, MAIN, TOP, [0, 0, 3840, 32]), None, "never added");
-        assert!(!b.add(0, 1));
+        assert!(!b.add(0, 0x804A));
+        // WM_CLOSE, WM_COMMAND, and one that is none at all.
+        for message in [0x10, 0x111, 0x3FF, 0x1_0000] {
+            assert!(!b.add(8, message), "{message:x}");
+        }
+        assert!(b.add(8, 0), "one that does not want to hear anything");
     }
     #[test]
     fn bars_stack_in_the_order_they_came_and_never_push_each_other_in_circles() {
@@ -338,12 +346,12 @@ mod tests {
     #[test]
     fn a_bar_that_moves_or_dies_leaves_its_screen_free() {
         let mut b = Bars::default();
-        b.add(10, 0x10);
-        b.add(20, 0x20);
+        b.add(10, 0x410);
+        b.add(20, 0x420);
         b.set(10, SIDE, TOP, [-1920, 120, 0, 160]);
         assert_eq!(b.set(20, SIDE, TOP, [-1920, 120, 0, 150]).unwrap().0, [-1920, 160, 0, 190]);
         let (to, tell) = b.set(10, MAIN, RIGHT, [3780, 0, 3840, 2160]).unwrap();
-        assert_eq!((to, tell), ([3780, 0, 3840, 2160], vec![(20, 0x20)]));
+        assert_eq!((to, tell), ([3780, 0, 3840, 2160], vec![(20, 0x420)]));
         assert_eq!(b.free(0, MAIN), [0, 0, 3780, 2160]);
         assert_eq!(b.bury(|_| true), None);
         assert_eq!(b.bury(|h| h == 20), Some(vec![]));
@@ -356,7 +364,7 @@ mod tests {
     fn a_bar_as_large_as_the_screen_takes_nothing() {
         for edge in [LEFT, TOP, RIGHT, BOTTOM] {
             let mut b = Bars::default();
-            b.add(1, 1);
+            b.add(1, 0x401);
             b.set(1, MAIN, edge, MAIN);
             assert_eq!(b.free(0, MAIN), MAIN);
         }

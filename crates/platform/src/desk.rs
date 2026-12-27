@@ -135,10 +135,10 @@ fn tell(whom: Tell) {
 /// The answer to `SHAppBarMessage`.
 pub fn answer(bytes: &[u8]) -> isize {
     let Some(r) = Request::parse(bytes) else { return 0 };
-    let write = |edge: Option<u32>, rect: Area| crate::tray::write_shared(r.shared, r.pid, edge, rect);
+    let write = |edge: Option<u32>, rect: Area| crate::tray::write_shared(&r, edge, rect);
     let yes = |b: bool| b as isize;
     match r.message {
-        ABM_NEW => yes(desk(|d| d.bars.add(r.hwnd, r.callback))),
+        ABM_NEW => yes(alive(r.hwnd) && desk(|d| d.bars.add(r.hwnd, r.callback))),
         ABM_REMOVE => {
             tell(desk(|d| d.bars.remove(r.hwnd)));
             soon();

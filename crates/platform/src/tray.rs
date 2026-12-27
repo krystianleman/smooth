@@ -361,22 +361,32 @@ fn sh_shared() -> Option<&'static ShShared> {
     .as_ref()
 }
 
-/// Put the answer where the program that asked looks for it.
-pub(crate) fn write_shared(shared: usize, pid: u32, edge: Option<u32>, rect: [i32; 4]) -> bool {
-    let Some(sh) = sh_shared().filter(|_| shared != 0 && pid != 0) else { return false };
+/// Put the answer where the program that asked looks for it. Anybody can send us a request with any address in it, so only into
+/// a block that was made for us, as Windows does it, is large enough and holds what was asked.
+pub(crate) fn write_shared(r: &smooth_core::appbars::Request, edge: Option<u32>, rect: [i32; 4]) -> bool {
+    use std::mem::offset_of;
+    use windows::Win32::System::Memory::*;
+    let Some(sh) = sh_shared().filter(|_| r.shared != 0 && r.pid == std::process::id()) else { return false };
     unsafe {
-        let p = (sh.lock)(shared as *mut c_void, pid) as *mut u8;
+        let p = (sh.lock)(r.shared as *mut c_void, r.pid) as *mut u8;
         if p.is_null() {
             return false;
         }
-        // Programs of 32 bits have both in the same place.
-        if let Some(edge) = edge {
-            p.add(std::mem::offset_of!(AppBarDataV2, edge)).cast::<u32>().write_unaligned(edge);
+        let mut m = MEMORY_BASIC_INFORMATION::default();
+        let known = VirtualQuery(Some(p as _), &mut m, size_of::<MEMORY_BASIC_INFORMATION>()) != 0;
+        let left = (m.BaseAddress as usize + m.RegionSize).saturating_sub(p as usize);
+        let mut fits = known && m.State == MEM_COMMIT && m.Type == MEM_MAPPED && m.Protect == PAGE_READWRITE && left >= size_of::<AppBarDataV2>();
+        // Programs of 32 bits have all of this in the same place.
+        fits = fits && p.add(offset_of!(AppBarDataV2, hwnd)).cast::<u32>().read_unaligned() == r.hwnd as u32;
+        if fits {
+            if let Some(edge) = edge {
+                p.add(offset_of!(AppBarDataV2, edge)).cast::<u32>().write_unaligned(edge);
+            }
+            p.add(offset_of!(AppBarDataV2, rect)).cast::<[i32; 4]>().write_unaligned(rect);
         }
-        p.add(std::mem::offset_of!(AppBarDataV2, rect)).cast::<[i32; 4]>().write_unaligned(rect);
         let _ = (sh.unlock)(p as _);
+        fits
     }
-    true
 }
 
 fn appbar_needs_remarshal(cb_data: u32, msg: &AppBarMsg) -> bool {
