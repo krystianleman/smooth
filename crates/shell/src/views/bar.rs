@@ -49,6 +49,12 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
+    /// Text in a field that is always as wide as the widest of `likes`, whatever the text is. The zeros in them stand for any digit.
+    fn field(&mut self, s: &str, likes: &[String], size: f32, weight: u16, col: Color) {
+        let digits = |like: &String| ('0'..='9').map(|d| self.sh.measure(&like.replace('0', d.encode_utf8(&mut [0; 4])), size, weight, None).0).fold(0.0, f32::max);
+        let w = likes.iter().map(digits).fold(0.0, f32::max).ceil() + 1.0;
+        self.add(w, |ui, r| ui.text(s, r, size, weight, col));
+    }
     fn icon(&mut self, glyph: char, size: f32, col: Color) {
         self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
     }
@@ -204,6 +210,18 @@ pub fn speed(v: f64) -> String {
     format!("{}{}", bytes(v as u64), tr("/s"))
 }
 
+/// The widest that `percent`, `bytes` and `speed` can get.
+fn any_percent() -> [String; 1] {
+    [smooth_core::i18n::percent("000")]
+}
+fn any_bytes() -> [String; 4] {
+    let point = if smooth_core::i18n::decimal_comma() { ',' } else { '.' };
+    ["KB", "MB", "GB", "TB"].map(|u| format!("00{point}0 {}", tr(u)))
+}
+fn any_speed() -> [String; 4] {
+    any_bytes().map(|b| b + tr("/s"))
+}
+
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
     let c = f.c;
     f.add(24.0, |ui, r| {
@@ -351,15 +369,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             gauge(f, v, g::MEMORY);
             f.gap(8.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            f.field(&percent(v), &any_percent(), 13.0, 600, c.text);
             f.gap(6.0);
-            f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
+            f.field(&bytes(s.mem_used), &any_bytes(), 12.5, 400, c.dim);
         }
         Island::Cpu => {
             let v = st.stats.cpu;
             f.icon(g::CPU, 15.0, c.dim);
             f.gap(7.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            f.field(&percent(v), &any_percent(), 13.0, 600, c.text);
             f.gap(8.0);
             f.add(52.0, |ui, r| {
                 let mut h: Vec<f32> = st.cpu.iter().copied().collect();
@@ -375,7 +393,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(8.0);
             f.text("GPU", 12.5, 400, c.dim);
             f.gap(5.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            f.field(&percent(v), &any_percent(), 13.0, 600, c.text);
         }
         Island::Disk => {
             let d = disk(st).cloned().unwrap_or_default();
@@ -384,16 +402,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
                     gauge(f, v, g::DISK);
                     f.gap(8.0);
-                    f.text(&bytes(d.free), 13.0, 600, c.text);
+                    f.field(&bytes(d.free), &any_bytes(), 13.0, 600, c.text);
                     f.gap(5.0);
                     f.text(tr("free"), 12.5, 400, c.dim);
                 }
                 DiskShows::Activity => {
                     gauge(f, d.busy, g::DISK);
                     f.gap(8.0);
-                    f.sized(&format!("{}:", d.letter), "W:", 12.5, 400, c.dim);
+                    f.field(&format!("{}:", d.letter), &["W:".into(), "M:".into()], 12.5, 400, c.dim);
                     f.gap(4.0);
-                    f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
+                    f.field(&percent(d.busy), &any_percent(), 13.0, 600, c.text);
                 }
             }
         }
@@ -401,7 +419,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
                 f.text(&glyph.to_string(), 13.0, 600, c.accent);
                 f.gap(4.0);
-                f.sized(&speed(v), "88.8 MB/s", 12.5, 400, c.text);
+                f.field(&speed(v), &any_speed(), 12.5, 400, c.text);
                 f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
             }
         }
@@ -842,6 +860,43 @@ mod tests {
     fn long_names_are_shortened() {
         assert_eq!(super::short("faktury.zip", 22), "faktury.zip");
         assert_eq!(super::short("żółć żółć", 6), "żółć…");
+    }
+
+    /// Whatever they show, the islands with numbers keep their width, so nothing next to them moves.
+    #[test]
+    fn numbers_never_change_the_width_of_an_island() {
+        use super::*;
+        use smooth_platform::stats::{Disk, Gpu};
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let mut st = State::new(Default::default(), look);
+        // The second typeface may have figures of different widths.
+        for family in ["", "Georgia"] {
+            sh.set_family(family);
+            for shows in [DiskShows::Free, DiskShows::Activity] {
+                st.cfg.bar.disk = shows;
+                for i in [Island::Memory, Island::Cpu, Island::Gpu, Island::Disk, Island::Network] {
+                    let mut seen = vec![];
+                    for share in [0.0, 0.01, 0.09, 0.1, 0.44, 0.9, 0.99, 1.0] {
+                        for n in [0u64, 1023, 999_999, 1_000_000, 104_857_599, 999_999_999, 1_000_000_000, 48_000_000_000, 107_374_182_399, 999_999_999_999, 44_000_000_000_000] {
+                            let s = &mut st.stats;
+                            (s.cpu, s.mem_used, s.mem_total) = (share, n, 137_438_953_472);
+                            (s.down, s.up) = (n as f64, share as f64 * n as f64);
+                            s.gpus = vec![Gpu { busy: share, ..Default::default() }];
+                            s.disks = vec![Disk { letter: if n % 2 == 0 { 'C' } else { 'W' }, free: n, total: 44_000_000_000_000, busy: share, ..Default::default() }];
+                            seen.push(size(&st, &sh, ctx, i).0);
+                            for (text, likes, size, weight) in [(percent(share), &any_percent()[..], 13.0, 600), (bytes(n), &any_bytes()[..], 13.0, 600), (speed(n as f64), &any_speed()[..], 12.5, 400)] {
+                                let mut f = Flow { ui: None, sh: &sh, c: st.pal, x: 0.0, h: H };
+                                f.field(&text, likes, size, weight, st.pal.text);
+                                assert!(sh.measure(&text, size, weight, None).0 <= f.x, "{text} does not fit");
+                            }
+                        }
+                    }
+                    assert!(seen.iter().all(|w| *w == seen[0]), "{i:?} {family}: {seen:?}");
+                }
+            }
+        }
     }
 
     #[test]

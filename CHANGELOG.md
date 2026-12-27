@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.2
+
+### Better
+
+- The islands for memory, processor, graphics card, disks and network keep their width, whatever they show. The bar no longer moves when a
+  number gets longer, from 90% to 100% for example.
+
 ## 0.6.1
 
 This version comes from a fork, github.com/krystianleman/smooth, and looks for new versions there.
