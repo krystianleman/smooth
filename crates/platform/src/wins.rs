@@ -76,6 +76,10 @@ fn overlay_style(ex: WINDOW_EX_STYLE) -> bool {
 
 /// Would the taskbar show it?
 pub(crate) fn on_taskbar(h: HWND) -> bool {
+    listed(h) && !cloaked(h)
+}
+/// The same, on whatever desktop it is.
+fn listed(h: HWND) -> bool {
     unsafe {
         if !IsWindowVisible(h).as_bool() {
             return false;
@@ -89,7 +93,7 @@ pub(crate) fn on_taskbar(h: HWND) -> bool {
             return false;
         }
         // Apps may ask the taskbar to leave a window out.
-        if !GetPropW(h, w!("ITaskList_Deleted")).is_invalid() || cloaked(h) {
+        if !GetPropW(h, w!("ITaskList_Deleted")).is_invalid() {
             return false;
         }
         !matches!(class(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
@@ -127,9 +131,26 @@ fn owner_of(h: HWND) -> Owner {
     }
 }
 
+/// The windows of all desktops, front to back, and whether each is hidden from this one.
+pub fn everywhere() -> Vec<(Win, bool)> {
+    let all = Lister::default().find(|h| {
+        // The empty frame of an app of the Store that sleeps.
+        let asleep = || class(h) == "ApplicationFrameWindow" && unsafe { FindWindowExW(Some(h), None, w!("Windows.UI.Core.CoreWindow"), None) }.is_err();
+        listed(h) && !(cloaked(h) && asleep())
+    });
+    all.into_iter().map(|w| (hidden(w.hwnd), w)).map(|(hidden, w)| (w, hidden)).collect()
+}
+/// Is it on another desktop, or not shown for some other reason?
+pub fn hidden(h: isize) -> bool {
+    cloaked(hwnd(h))
+}
+
 impl Lister {
     /// Front to back.
     pub fn list(&self) -> Vec<Win> {
+        self.find(on_taskbar)
+    }
+    fn find(&self, wanted: impl Fn(HWND) -> bool) -> Vec<Win> {
         unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
             unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
             true.into()
@@ -141,7 +162,7 @@ impl Lister {
         let mut owners = self.owners.borrow_mut();
         let out: Vec<Win> = all
             .into_iter()
-            .filter(|h| on_taskbar(*h))
+            .filter(|h| wanted(*h))
             .filter_map(|h| {
                 let t = title(id(h));
                 if t.is_empty() {

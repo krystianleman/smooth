@@ -10,6 +10,8 @@ those who use Smooth: what they will notice, in plain words.
 - `smooth --shell` runs Smooth in the place of Explorer, for a program that watches over it and can bring Explorer back. It keeps maximised windows
   off the bar, finds room for the bars of other programs, and answers Win+D, Win+E, Win+R and the volume keys. The menu of the bar then has
   “Back to Windows”. Nothing changes for those who start Smooth as before.
+- There Win+Tab shows all virtual desktops with their windows. Arrows and Enter or a click go to one of them, Del or a middle click closes a window,
+  Esc leaves. Ctrl+Win+D, Ctrl+Win+F4 and Ctrl+Win with the arrows work as ever.
 
 ### Better
 

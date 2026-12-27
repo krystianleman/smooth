@@ -249,6 +249,14 @@ fn power_source_changed(before: Option<power::Battery>, after: Option<power::Bat
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
 }
 
+/// The app a window belongs to.
+fn app_of(st: &State, apps: &[(&str, &str)], w: &wins::Win) -> String {
+    let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, apps).map(str::to_string);
+    let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, apps).map(|i| st.apps[i].id.clone());
+    // A pinned program that is not in the app list goes by its path.
+    own.or_else(app).unwrap_or_else(|| if w.exe.is_empty() { w.aumid.clone() } else { w.exe.clone() })
+}
+
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
@@ -826,6 +834,11 @@ impl App {
                 self.save();
             }
             Ev::Call(Call::Quit) => self.quit(),
+            Ev::Call(Call::Desktops) => {
+                if self.run.shell {
+                    self.key(smooth_platform::keys::Key::Desktops);
+                }
+            }
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
@@ -1098,6 +1111,8 @@ impl App {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
             }
+            Msg::Desktops(v, show) => self.desktops(v, show),
+            Msg::Stayed => self.say(tr("Windows did not allow it"), ""),
             Msg::Recent(v) => {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
@@ -1426,17 +1441,7 @@ impl App {
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
         for w in &list {
-            let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
-            let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
-            let id = own.or_else(app).unwrap_or_else(|| {
-                // A pinned program that is not in the app list goes by its path.
-                if !w.exe.is_empty() {
-                    w.exe.clone()
-                } else {
-                    w.aumid.clone()
-                }
-            });
-            owner.insert(w.hwnd, id);
+            owner.insert(w.hwnd, app_of(st, &apps, w));
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
         let pins = st.pins().to_vec();
@@ -1459,6 +1464,10 @@ impl App {
         }
         if tasks != st.tasks || list != st.wins {
             self.dirty |= topic::APPS;
+        }
+        if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Desktops) {
+            // Windows on the other desktops are not among these.
+            jobs::desktops(&self.link, false);
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
@@ -1678,7 +1687,7 @@ impl App {
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
-        if self.game && matches!(what, What::Start | What::Switcher) {
+        if self.game && matches!(what, What::Start | What::Switcher | What::Desktops) {
             if let Some(screen) = self.screen(monitor) {
                 screen.vanish(false);
             }
@@ -1714,6 +1723,40 @@ impl App {
                     self.switch_cursor = Some(self.pointer());
                 }
             }
+        }
+    }
+    /// The virtual desktops are known: show them, or what has changed while they are shown.
+    fn desktops(&mut self, all: Vec<smooth_platform::desktops::Desktop>, show: bool) {
+        use crate::views::desktops::choices;
+        let open = self.panel() == Some(&What::Desktops);
+        if !show && !open {
+            return;
+        }
+        let was = choices(&self.st).get(self.st.selected).copied().filter(|_| open);
+        let st = &self.st;
+        let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+        let lane = |(i, d): (usize, smooth_platform::desktops::Desktop)| Lane {
+            id: d.id,
+            name: if d.name.is_empty() { tr("Desktop {}").replace("{}", &(i + 1).to_string()) } else { d.name },
+            here: d.here,
+            windows: d.windows.into_iter().map(|w| (app_of(st, &apps, &w), w)).map(|(app, w)| (w, app)).collect(),
+        };
+        let all: Vec<Lane> = all.into_iter().enumerate().map(lane).collect();
+        if open && self.st.desktops == all {
+            return;
+        }
+        self.st.desktops = all;
+        let now = choices(&self.st);
+        // What was chosen stays chosen. At first it is the window in front, or the desktop if it is empty.
+        let kept = was.and_then(|w| now.iter().position(|c| *c == w));
+        let first = || {
+            let here = self.st.desktops.iter().find(|d| d.here)?;
+            now.iter().position(|c| *c == (here.id, here.windows.first().map_or(0, |w| w.0.hwnd)))
+        };
+        self.st.selected = kept.or_else(first).unwrap_or(0);
+        self.dirty |= topic::VIEW;
+        if !open {
+            self.open(What::Desktops, Some(self.here()), None);
         }
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.

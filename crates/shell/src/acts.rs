@@ -143,6 +143,19 @@ impl App {
                 self.close(false);
                 wins::activate(h);
             }
+            Act::Desktop(id, h) => {
+                let here = self.st.desktops.iter().any(|d| d.id == id && d.here);
+                if here && h == 0 {
+                    return self.close(true);
+                }
+                self.close(false);
+                if here {
+                    wins::activate(h);
+                } else {
+                    self.expect();
+                    jobs::go_to_desktop(&self.link, id, h);
+                }
+            }
             Act::ShowDesktop => self.show_desktop(),
             Act::Szyfrowizer => {
                 let _ = self.to.szyfrowizer.send(smooth_platform::szyfrowizer::Cmd::Press);
@@ -152,7 +165,16 @@ impl App {
                 self.st.wins.retain(|x| x.hwnd != h);
                 self.st.switch.retain(|x| *x != h);
                 self.switch_all.retain(|x| *x != h);
-                self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+                if self.panel() == Some(&What::Desktops) {
+                    let all = crate::views::desktops::choices(&self.st);
+                    // The next one takes its place.
+                    if all.iter().position(|c| c.1 == h).is_some_and(|i| i < self.st.selected || i == self.st.selected && i + 1 == all.len()) {
+                        self.st.selected -= 1;
+                    }
+                    self.st.desktops.iter_mut().for_each(|d| d.windows.retain(|w| w.0.hwnd != h));
+                } else {
+                    self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+                }
                 self.dirty |= topic::ALL;
                 self.after(Tick::Windows, 200);
             }

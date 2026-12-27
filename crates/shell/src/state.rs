@@ -34,6 +34,8 @@ pub enum What {
     /// A new version, and what is new in it.
     Update,
     Switcher,
+    /// All virtual desktops with their windows.
+    Desktops,
     Quick(Quick),
     Widget(Island),
     Weather,
@@ -148,6 +150,16 @@ pub enum Claude {
     Code,
 }
 
+/// A virtual desktop as it is shown.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lane {
+    pub id: u128,
+    pub name: String,
+    pub here: bool,
+    /// Each with the app it belongs to.
+    pub windows: Vec<(os::wins::Win, String)>,
+}
+
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
@@ -171,6 +183,8 @@ pub enum Act {
     EndTask(String),
     EndProcess(u32),
     Window(isize),
+    /// Go to a virtual desktop, and to a window there unless it is 0.
+    Desktop(u128, isize),
     ShowDesktop,
     /// Otwórz okno SzyfroWizera.
     Szyfrowizer,
@@ -438,6 +452,7 @@ pub struct State {
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
+    pub desktops: Vec<Lane>,
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
@@ -522,6 +537,7 @@ impl State {
             screen_day: 0,
             wifi_ask: None,
             switch: vec![],
+            desktops: vec![],
             monitor: 0,
             main: 0,
             claude_ready: false,

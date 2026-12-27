@@ -154,6 +154,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "switcher" => What::Switcher,
+        "desktops" => {
+            let all: Vec<_> = st.wins.iter().map(|w| (w.clone(), st.owner[&w.hwnd].clone())).collect();
+            let lane = |id, name: &str, windows: &[_]| Lane { id, name: name.into(), here: id == 1, windows: windows.to_vec() };
+            st.desktops = vec![lane(1, &tr("Desktop {}").replace("{}", "1"), &all[..4]), lane(2, "Garden", &all[4..]), lane(3, &tr("Desktop {}").replace("{}", "3"), &[])];
+            What::Desktops
+        }
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";

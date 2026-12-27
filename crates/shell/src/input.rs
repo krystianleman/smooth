@@ -114,6 +114,7 @@ impl App {
             Grab::None => {
                 self.point(n, Some((x, y)));
                 self.point_clip();
+                self.point_desktop();
             }
             Grab::Press { slot, place, x: px, y: py, take: Some(id), button: Button::Left, .. } => {
                 if (x - px).hypot(y - py) > TAKE_DRAG {
@@ -465,6 +466,7 @@ impl App {
                         Act::App(id) if slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
                         Act::App(id) => self.act(Act::NewWindow(id), at),
                         Act::Window(w) => self.act(Act::CloseWindow(w), at),
+                        Act::Desktop(_, w) if w != 0 => self.act(Act::CloseWindow(w), at),
                         _ => {}
                     },
                 }
@@ -815,7 +817,7 @@ impl App {
                 }
                 return;
             }
-            _ if self.clips_key(k, ctrl) => return,
+            _ if self.clips_key(k, ctrl) || self.desktops_key(k, shift) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
@@ -1056,6 +1058,13 @@ impl App {
                     toggle(self, What::Home, false);
                 }
             }
+            Key::Desktops => {
+                if self.panel() == Some(&What::Desktops) {
+                    self.close(true);
+                } else {
+                    crate::jobs::desktops(&self.link, true);
+                }
+            }
             Key::Tray => {
                 self.open(What::Quick(Quick::Main), Some(self.here()), None);
                 // The icons only have places once Quick settings has been painted.
@@ -1182,6 +1191,54 @@ impl App {
             }
         }
         self.filter_switcher();
+    }
+    /// The pointer has moved: what it is on is selected.
+    fn point_desktop(&mut self) {
+        if self.panel() != Some(&What::Desktops) || self.shown.menu.is_some() {
+            return;
+        }
+        let Some((h, slot, Some(place))) = self.hover else { return };
+        let Some(Act::Desktop(d, w)) = self.screens.iter().find(|s| s.input == h).and_then(|s| s.spot(slot, place)).map(|(s, _)| s.act.clone()) else { return };
+        if let Some(i) = crate::views::desktops::choices(&self.st).iter().position(|c| *c == (d, w)).filter(|i| *i != self.st.selected) {
+            self.st.selected = i;
+            self.dirty |= topic::VIEW;
+        }
+    }
+    /// The keyboard among the desktops; `false` when the key means nothing there.
+    fn desktops_key(&mut self, k: VIRTUAL_KEY, shift: bool) -> bool {
+        if self.panel() != Some(&What::Desktops) || self.shown.menu.is_some() {
+            return false;
+        }
+        let all = crate::views::desktops::choices(&self.st);
+        let (n, at) = (all.len(), self.st.selected);
+        if n == 0 {
+            return false;
+        }
+        let to = match k {
+            VK_UP | VK_DOWN => {
+                self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 });
+                return true;
+            }
+            VK_LEFT => (at + n - 1) % n,
+            VK_RIGHT => (at + 1) % n,
+            VK_TAB => (at + if shift { n - 1 } else { 1 }) % n,
+            VK_HOME => 0,
+            VK_END => n - 1,
+            VK_RETURN | VK_SPACE | VK_DELETE => {
+                let Some((d, w)) = all.get(at).copied() else { return false };
+                self.key_used = true;
+                if k != VK_DELETE {
+                    self.act(Act::Desktop(d, w), self.keyboard());
+                } else if w != 0 {
+                    self.act(Act::CloseWindow(w), self.keyboard());
+                }
+                return true;
+            }
+            _ => return false,
+        };
+        self.st.selected = to;
+        self.dirty |= topic::VIEW;
+        true
     }
     /// One row up or down.
     fn go_switcher(&mut self, dy: f32) {

@@ -24,6 +24,8 @@ pub enum Key {
     Clips,
     /// Ctrl+Win+V: the volume of each app, and where the sound goes.
     Sound,
+    /// Win+Tab, when there is no Explorer to show the desktops.
+    Desktops,
     /// Alt+Tab pressed; true goes backwards.
     Switch(bool),
     /// Alt released: go to the chosen window.
@@ -275,6 +277,7 @@ impl Machine {
             if !self.alt && !ctrl {
                 let k = match vk {
                     0x56 if on.clips && !self.shift => Some(Key::Clips),
+                    _ if on.shell && v == VK_TAB => Some(Key::Desktops),
                     _ if !on.win => None,
                     0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
                     0x41 if !self.shift => Some(Key::Quick),
@@ -343,6 +346,17 @@ pub fn paste() {
     unsafe {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
     }
+}
+/// Ask Windows for the desktop next to this one. False if it did not take the keys.
+pub fn next_desktop(right: bool) -> bool {
+    let arrow = |up| {
+        let mut i = press(if right { VK_RIGHT } else { VK_LEFT }, up);
+        // The arrow, not the one on the number pad.
+        unsafe { i.Anonymous.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY };
+        i
+    };
+    let keys = [press(VK_CONTROL, false), press(VK_LWIN, false), arrow(false), arrow(true), press(VK_LWIN, true), press(VK_CONTROL, true)];
+    unsafe { SendInput(&keys, size_of::<INPUT>() as i32) == keys.len() as u32 }
 }
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
@@ -481,12 +495,28 @@ mod tests {
                 &[(LWIN, true), (VK_L.0, true)][..],
                 &[(LWIN, true), (VK_UP.0, true)],
                 &[(CTRL, true), (LWIN, true), (VK_D.0, true)],
+                &[(CTRL, true), (LWIN, true), (VK_LEFT.0, true)],
+                &[(CTRL, true), (LWIN, true), (VK_RIGHT.0, true)],
+                &[(CTRL, true), (LWIN, true), (VK_F4.0, true)],
+                &[(LWIN, true), (CTRL, true), (VK_RIGHT.0, true)],
+                &[(CTRL, true), (LWIN, true), (TAB, true)],
                 &[(LWIN, true), (ALT, true), (VK_R.0, true)],
                 &[(VK_E.0, true)],
             ] {
                 assert!(run(&mut Machine::default(), &on, keys).iter().all(|v| *v == Verdict::default()), "{keys:?}");
             }
         }
+    }
+    #[test]
+    fn the_desktops_are_ours_without_explorer() {
+        let press = [(LWIN, true), (TAB, true), (TAB, true), (TAB, false), (LWIN, false)];
+        for shell in [On { shell: true, ..ALL }, On { shell: true, win_only: true, win: false, ..ALL }, On { shell: true, deaf: true, ..ALL }] {
+            let v = run(&mut Machine::default(), &shell, &press);
+            assert_eq!(v[1], Verdict { swallow: true, mask: true, key: Some(Key::Desktops) });
+            assert_eq!((v[2].key, v[2].swallow, v[3].swallow, v[4].key), (None, true, true, None));
+        }
+        // Otherwise Explorer shows its own.
+        assert!(run(&mut Machine::default(), &ALL, &press).iter().all(|v| *v == Verdict::default()));
     }
     #[test]
     fn windows_shortcuts_stay_with_windows() {

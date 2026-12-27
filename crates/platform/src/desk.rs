@@ -37,6 +37,10 @@ pub fn shell() -> bool {
     SHELL.load(SeqCst)
 }
 
+pub(crate) fn quiet() -> bool {
+    QUIET.load(SeqCst)
+}
+
 /// Without a shell Windows leaves a small title bar for each minimised window at the bottom of the screen. Only for this
 /// session; Explorer asks for the same when it starts.
 fn put_minimised_away() {

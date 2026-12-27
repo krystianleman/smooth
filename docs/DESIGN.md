@@ -190,7 +190,12 @@ back; Smooth only has to be there. The other ways to start it are not touched by
   `can_open` waits for it up to 15 seconds, never on the thread of the interface, and otherwise opens nothing. Programs start without it.
 - **`ITaskbarList`.** Our own window is the list of tasks that programs look for (`TaskbandHWND`). It understands which windows are to be left out;
   progress, badges and buttons in previews are taken and forgotten.
-- **Keys.** Win, the volume keys and those shortcuts that Explorer would answer (Win+D, E, G, I, M, P, R and Win+Shift+S) are always ours.
+- **Keys.** Win, the volume keys and those shortcuts that Explorer would answer (Win+D, E, G, I, M, P, R, Tab and Win+Shift+S) are always ours.
+- **Virtual desktops.** They live on in `ShellAppRuntime`, with their shortcuts (Ctrl+Win+D, F4 and the arrows), which we leave alone. Only the picture
+  of them is missing, so Win+Tab opens ours. `platform/desktops.rs` reads which desktops there are from the registry and asks
+  `IVirtualDesktopManager` where a hidden window is; an app that sleeps in the background is hidden too, but on this desktop. To go to one we
+  press Ctrl+Win+Left or Right as often as needed, and look after each time whether Windows followed. The interface inside Windows
+  (`IVirtualDesktopManagerInternal`) would do it in one step, but its id and functions change from one build to the next, and a wrong guess there crashes.
 
 With `SMOOTH_TEST=1` nothing is changed that would reach beyond the desktop it runs on: no area, no keyboard hook, no place for minimised windows.
 
@@ -307,7 +312,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --shell` starts as the shell; see [Without Explorer](#without-explorer).
 - `smooth --render <view> out.png [light] [pl|ru] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `desktops`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.
@@ -318,4 +323,4 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - An assistant to chat with: not before 1.0. It needs keys, a renderer for answers, and a good reason to be in a shell.
 - Updates that install themselves: a shell should not restart in the middle of something.
-- Replacing Win+Tab and virtual desktops: Windows has no public interface for them.
+- Replacing Win+Tab next to Explorer, and making or arranging virtual desktops: Windows has no public interface for them.

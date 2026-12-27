@@ -50,6 +50,10 @@ pub enum Msg {
     AppsChanged,
     /// What is pinned to the Windows taskbar.
     Pins(Vec<smooth_core::tasks::Shortcut>),
+    /// The virtual desktops, and whether to show them now.
+    Desktops(Vec<os::desktops::Desktop>, bool),
+    /// Windows did not go to the desktop that was chosen.
+    Stayed,
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
@@ -293,6 +297,19 @@ pub fn describe(link: &Link, exe: String) {
     thread("name", move || {
         let name = os::wins::describe(&exe);
         link.send(Msg::Name(exe, name));
+    });
+}
+pub fn desktops(link: &Link, show: bool) {
+    let link = link.clone();
+    thread("desktops", move || link.send(Msg::Desktops(os::desktops::list(), show)));
+}
+/// Go to a virtual desktop, and to a window there unless it is 0.
+pub fn go_to_desktop(link: &Link, id: u128, window: isize) {
+    let link = link.clone();
+    thread("desktop", move || {
+        if !(if window == 0 { os::desktops::go(id) } else { os::desktops::go_to(id, window) }) {
+            link.send(Msg::Stayed);
+        }
     });
 }
 pub fn recent(link: &Link) {
