@@ -12,6 +12,8 @@ those who use Smooth: what they will notice, in plain words.
   “Back to Windows”. Nothing changes for those who start Smooth as before.
 - There Win+Tab shows all virtual desktops with their windows. Arrows and Enter or a click go to one of them, Del or a middle click closes a window,
   Esc leaves. Ctrl+Win+D, Ctrl+Win+F4 and Ctrl+Win with the arrows work as ever.
+- Whoever changes Windows with scripts of their own can put a list of them next to Smooth. The settings then have a page “System”, which shows how things
+  are and applies or undoes each of them. How to write that list is in `docs/SYSTEM.md`.
 
 ### Better
 

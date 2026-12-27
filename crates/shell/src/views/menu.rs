@@ -102,6 +102,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
             ]);
+            if !st.system.is_empty() {
+                v.push(i(g::SCREEN, tr("System"), Act::Open(What::Settings(Page::System))));
+            }
             v.extend(explorer);
             v.extend([None, i(g::CLOSE, tr("Quit"), Act::Quit)]);
             v

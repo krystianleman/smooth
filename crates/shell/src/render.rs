@@ -145,6 +145,25 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => What::Clips,
             }
         }
+        "system" => {
+            use smooth_core::system::{Item, Mode, Now};
+            let script = |name: &str, about: &str, now| {
+                let modes = vec![Mode::State, Mode::Apply, Mode::Undo];
+                crate::system::Entry { item: Item { name: name.into(), about: about.into(), script: "x.ps1".into(), modes, ..Default::default() }, now, ..Default::default() }
+            };
+            st.system = vec![
+                script("Scheduled scans", "Windows no longer scans the whole disk by itself every week.", Now::On),
+                script("Reminders", "No messages about updates and restarts.", Now::Partly(3, 5)),
+                script("Updates", "Windows looks for updates only when told to. What has been downloaded already stays where it is.", Now::Off),
+                script("Reputation", "No questions about programs nobody knows.", Now::Off),
+                script("Edge", "", Now::Failed("no answer".into())),
+            ];
+            st.system[2].item.modes.push(Mode::Update);
+            st.system[3].item.warn = "Windows will no longer warn about programs and pages known to be dangerous.".into();
+            st.system[4].busy = Some(Mode::State);
+            st.system_sure = Some(3);
+            What::Settings(Page::System)
+        }
         "about" => {
             st.update = new_version(true);
             What::Settings(Page::About)

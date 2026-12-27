@@ -7,6 +7,7 @@ use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::Version;
+use smooth_core::system::{Mode, Now};
 use smooth_core::usage::seats;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -20,6 +21,7 @@ const ROW_RADIUS: f32 = 14.0;
 fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
+        Page::System => (g::SCREEN, tr("System")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Home => (g::HOME, tr("Home panel")),
@@ -43,7 +45,8 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
     nav.cut_top(6.0);
-    for x in Page::ALL {
+    let system = !ui.st.system.is_empty();
+    for x in Page::ALL.into_iter().filter(|x| *x != Page::System || system) {
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
         let on = x == p;
         let (gl, name) = page(x);
@@ -215,6 +218,12 @@ fn rows(l: &mut List, p: Page) {
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
             l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
+        }
+        Page::System => {
+            l.note(tr("These change Windows itself. What is applied here can be undone here."));
+            for i in 0..st.system.len() {
+                system(l, i);
+            }
         }
         Page::Look => {
             l.section(tr("Glass"));
@@ -491,6 +500,65 @@ fn rows(l: &mut List, p: Page) {
 
 /// Limits from anywhere, in the format of `usage::own`.
 const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200}]}"#;
+
+/// What it is, how things are, and the buttons that change it.
+fn system(l: &mut List, i: usize) {
+    let (c, st) = (l.ui.c, l.ui.st);
+    let e = &st.system[i];
+    let sure = st.system_sure == Some(i);
+    let text = |s: &str| s.to_string();
+    let buttons: Vec<(String, Kind, Act)> = if sure {
+        let yes = if e.item.is_script() { text(tr("Yes, apply")) } else { e.item.button.clone() };
+        vec![(yes, Kind::Primary, Act::System(i, Mode::Apply)), (text(tr("Cancel")), Kind::Normal, Act::SystemNo)]
+    } else if e.busy.is_some() {
+        vec![]
+    } else if !e.item.is_script() {
+        vec![(e.item.button.clone(), Kind::Normal, Act::System(i, Mode::Apply))]
+    } else {
+        let all = [(Mode::Update, tr("Update Windows now")), (Mode::Apply, tr("Apply")), (Mode::Undo, tr("Undo"))];
+        all.into_iter().filter(|(m, _)| e.item.modes.contains(m)).map(|(m, t)| (text(t), Kind::Normal, Act::System(i, m))).collect()
+    };
+    let (now, color) = match (&e.busy, &e.said, &e.now) {
+        (Some(Mode::State), ..) => (text(tr("Checking…")), c.faint),
+        (Some(_), ..) => (text(tr("Working…")), c.accent),
+        (_, Some(s), _) => (s.clone(), c.warn),
+        (.., Now::Unknown) => (String::new(), c.faint),
+        (.., Now::On) => (text(tr("Applied")), c.good),
+        (.., Now::Off) => (text(tr("Not applied")), c.dim),
+        (.., Now::Partly(on, of)) => (tr("Applied in part: {} of {}").replacen("{}", &on.to_string(), 1).replacen("{}", &of.to_string(), 1), c.warn),
+        (.., Now::Restart) => (text(tr("Applied, complete after a restart")), c.warn),
+        (.., Now::Failed(s)) if s.is_empty() => (text(tr("Could not be checked")), c.warn),
+        (.., Now::Failed(s)) => (format!("{}: {s}", tr("Could not be checked")), c.warn),
+    };
+    let about = if sure { &e.item.warn } else { &e.item.about };
+    let wide = |s: &str| l.ui.p.measure(s, 13.0, 600) + 28.0;
+    let taken = buttons.iter().map(|b| wide(&b.0) + 8.0).sum::<f32>();
+    let w = l.a.w - 2.0 * ROW_PAD - taken - 8.0;
+    let tall = |s: &str| if s.is_empty() { 0.0 } else { l.ui.p.shared().measure(s, 12.0, 400, Some(w)).1 + 3.0 };
+    let (about_h, now_h) = (tall(about), tall(&now));
+    let r = l.a.cut_top(20.0 + about_h + now_h + 26.0).inset(0.0, 3.0);
+    if l.dry {
+        return;
+    }
+    l.ui.p.fill(r, ROW_RADIUS, c.card);
+    let mut q = r.inset(ROW_PAD, 10.0);
+    let mut at = q;
+    at.w = w;
+    let head = at.cut_top(20.0);
+    l.ui.text(&e.item.name, head, 13.5, 400, c.text);
+    if !about.is_empty() {
+        l.ui.para(about, at.cut_top(about_h), 12.0, if sure { c.warn } else { c.faint });
+    }
+    if !now.is_empty() {
+        l.ui.para(&now, at.cut_top(now_h), 12.0, color);
+    }
+    for (t, kind, act) in buttons.iter().rev() {
+        let wide = l.ui.p.measure(t, 13.0, 600) + 28.0;
+        let b = q.cut_right(wide).center(wide, 32.0);
+        q.cut_right(8.0);
+        l.ui.button(b, None, t, *kind, act.clone()).detail = [&e.item.name, &now].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
+    }
+}
 
 fn accent(l: &mut List) {
     let st = l.ui.st;

@@ -296,6 +296,7 @@ impl App {
         st.autostart = crate::install::autostart();
         st.shell = run.shell;
         st.way_back = crate::acts::way_back().is_some();
+        st.system = crate::system::entries(run.shell);
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -1134,6 +1135,7 @@ impl App {
                 let show = self.desks_show.take_if(|s| n >= *s).is_some();
                 self.desktops(v, show);
             }
+            Msg::System(i, mode, code, said) => self.system_answered(i, mode, code, &said),
             Msg::Arrived(turn, there) => {
                 if let Some(g) = self.going.take_if(|g| g.turn == turn) {
                     self.reached(&g, there);
@@ -1876,6 +1878,10 @@ impl App {
                 }
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
+                self.read_system();
+                if *w == What::Settings(Page::System) {
+                    self.look_at_system();
+                }
             }
             _ => {}
         }

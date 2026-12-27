@@ -52,6 +52,8 @@ pub enum Msg {
     Pins(Vec<smooth_core::tasks::Shortcut>),
     /// The virtual desktops, and which request this answers.
     Desktops(u64, os::desktops::View),
+    /// What a script said: which entry of the list, what it was asked, its exit code and its words.
+    System(usize, smooth_core::system::Mode, Option<i32>, String),
     /// The way to a desktop is over; `true` when Windows got there.
     Arrived(u64, bool),
     Name(String, String),

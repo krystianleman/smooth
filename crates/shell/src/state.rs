@@ -78,6 +78,8 @@ pub enum Menu {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     General,
+    /// What scripts change in Windows. Only where there are any.
+    System,
     Look,
     Bar,
     Home,
@@ -90,7 +92,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::System, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -189,6 +191,10 @@ pub enum Act {
     /// Otwórz okno SzyfroWizera.
     Szyfrowizer,
     CloseWindow(isize),
+    /// Ask a script, or start a program, of the list for the settings.
+    System(usize, smooth_core::system::Mode),
+    /// Rather not.
+    SystemNo,
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
@@ -460,6 +466,9 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    pub system: Vec<crate::system::Entry>,
+    /// The one that waits for a second click.
+    pub system_sure: Option<usize>,
 }
 
 impl State {
@@ -545,6 +554,8 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            system: vec![],
+            system_sure: None,
         }
     }
     pub fn today(&self) -> Date {
