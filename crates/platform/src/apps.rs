@@ -314,6 +314,9 @@ fn invoke(path: &str, part: &str) -> Result<()> {
 }
 /// Open a picture where it can be drawn on: in the Snipping Tool, or in whatever edits pictures here.
 pub fn draw_on(path: &str) -> bool {
+    if !crate::desk::can_open(path) {
+        return false;
+    }
     unsafe {
         let snip = || -> Result<u32> {
             let m: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_ALL)?;

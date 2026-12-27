@@ -333,6 +333,31 @@ pub fn run_dialog() -> bool {
     false
 }
 
+/// Settings, apps of the Store, links and folders are opened by way of the window of the shell. That window is not ours but that of
+/// a part of Windows which is started next to us. As long as it is missing, whoever opens something is stuck for 45 seconds,
+/// and `explorer.exe` would take itself for the shell. So wait for it a while, and rather open nothing. An ordinary program,
+/// such as the Task Manager, needs none of this.
+pub fn can_open(target: &str) -> bool {
+    const PATIENCE: Duration = Duration::from_secs(15);
+    if !shell() || !needs_shell(target) {
+        return true;
+    }
+    let since = Instant::now();
+    while unsafe { GetShellWindow() }.is_invalid() {
+        if since.elapsed() > PATIENCE {
+            unsafe { SetLastError(ERROR_NOT_READY) };
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    true
+}
+fn needs_shell(target: &str) -> bool {
+    let name = target.trim_matches('"').rsplit(['\\', '/']).next().unwrap_or_default().to_lowercase();
+    // `shell:AppsFolder\...` may end like a program, and is none.
+    !name.ends_with(".exe") || name == "explorer.exe" || target.starts_with("shell:") || target.contains("://")
+}
+
 /// The window of the interface, which has to answer too when somebody asks whether the shell is alive.
 static FACE: AtomicIsize = AtomicIsize::new(0);
 pub fn face(h: isize) {
@@ -363,6 +388,27 @@ pub fn check_face() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_programs_open_without_the_window_of_the_shell() {
+        for alone in ["taskmgr.exe", "DisplaySwitch.exe", r"C:\Program Files\App\App.EXE", r#""C:\Program Files\App\app.exe""#] {
+            assert!(!needs_shell(alone), "{alone}");
+        }
+        for other in [
+            "explorer.exe",
+            r"C:\Windows\Explorer.exe",
+            "ms-settings:",
+            "https://example.org/a.exe",
+            r"C:\Users",
+            r"C:\a.txt",
+            "steam://uninstall/1",
+            r"shell:AppsFolder\{6D80}\app.exe",
+            "",
+        ] {
+            assert!(needs_shell(other), "{other}");
+        }
+        assert!(can_open("ms-settings:"), "not the shell, so nothing to wait for");
+    }
 
     /// It puts away every window it finds, so only where there are none but its own.
     #[test]

@@ -242,11 +242,14 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
     unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST).0 as isize }
 }
 
-/// Open anything the shell can open: a path, a link, `ms-settings:` pages.
+/// Open anything the shell can open: a path, a link, `ms-settings:` pages. It may take a while, so not for the interface.
 pub fn open(target: &str) -> bool {
     run(target, "", false)
 }
 pub fn run(target: &str, args: &str, admin: bool) -> bool {
+    if !crate::desk::can_open(target) {
+        return false;
+    }
     let dir = std::path::Path::new(target).parent().filter(|p| p.is_dir()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     unsafe {
         let r = ShellExecuteW(None, if admin { w!("runas") } else { w!("open") }, &HSTRING::from(target), &HSTRING::from(args), &HSTRING::from(dir), SW_SHOWNORMAL);
@@ -255,14 +258,10 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
 }
 /// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {
-    unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
-}
-/// What Explorer opens with when it is not told where to go: this PC, or its start page.
-pub fn first_folder() -> &'static str {
-    match reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "LaunchTo") {
-        Some(1) => "shell:MyComputerFolder",
-        _ => "shell:::{F874310E-B6B7-47DC-BC84-B9E6B38F5903}",
+    if !crate::desk::can_open(path) {
+        return false;
     }
+    unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
 }
 /// Show a file selected in its folder.
 pub fn reveal(path: &str) {
