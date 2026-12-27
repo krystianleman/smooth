@@ -198,6 +198,12 @@ pub struct App {
     active: bool,
     tray_menu: Option<TrayMenu>,
     passing: Option<Passing>,
+    /// On the way to another virtual desktop.
+    pub going: Option<Going>,
+    desks: Option<jobs::Desks>,
+    /// How often the virtual desktops were asked for, and which of the answers opens the view of them.
+    desks_asked: u64,
+    pub desks_show: Option<u64>,
     // The world outside.
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
     pub covered: Vec<isize>,
@@ -247,6 +253,15 @@ pub fn file(name: &str) -> PathBuf {
 
 fn power_source_changed(before: Option<power::Battery>, after: Option<power::Battery>) -> bool {
     before.map(|b| (b.plugged, b.saver)) != after.map(|b| (b.plugged, b.saver))
+}
+
+/// The way to another virtual desktop.
+pub struct Going {
+    pub turn: u64,
+    /// The window that was chosen there, or 0.
+    pub window: isize,
+    /// Who had the keyboard before.
+    pub before: isize,
 }
 
 /// The app a window belongs to.
@@ -324,6 +339,10 @@ impl App {
             soft: false,
             before: 0,
             passing: None,
+            going: None,
+            desks: None,
+            desks_asked: 0,
+            desks_show: None,
             active: false,
             tray_menu: None,
             covered: vec![],
@@ -1111,8 +1130,15 @@ impl App {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
             }
-            Msg::Desktops(v, show) => self.desktops(v, show),
-            Msg::Stayed => self.say(tr("Windows did not allow it"), ""),
+            Msg::Desktops(n, v) => {
+                let show = self.desks_show.take_if(|s| n >= *s).is_some();
+                self.desktops(v, show);
+            }
+            Msg::Arrived(turn, there) => {
+                if let Some(g) = self.going.take_if(|g| g.turn == turn) {
+                    self.reached(&g, there);
+                }
+            }
             Msg::Recent(v) => {
                 st.recent = v;
                 self.dirty |= topic::SEARCH;
@@ -1465,12 +1491,12 @@ impl App {
         if tasks != st.tasks || list != st.wins {
             self.dirty |= topic::APPS;
         }
-        if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Desktops) {
-            // Windows on the other desktops are not among these.
-            jobs::desktops(&self.link, false);
-        }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Desktops) {
+            // Windows on the other desktops are not among these.
+            self.look_at_desktops(false);
+        }
         self.activated();
         // The last window of the app that is being looked at is gone, so there is nothing to look at.
         if matches!(self.panel(), Some(What::Windows(id)) if !self.st.owner.values().any(|o| o == id)) {
@@ -1696,6 +1722,8 @@ impl App {
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;
+        // Something else was opened since.
+        self.desks_show = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
         self.focus = None;
@@ -1726,7 +1754,7 @@ impl App {
         }
     }
     /// The virtual desktops are known: show them, or what has changed while they are shown.
-    fn desktops(&mut self, all: Vec<smooth_platform::desktops::Desktop>, show: bool) {
+    fn desktops(&mut self, view: smooth_platform::desktops::View, show: bool) {
         use crate::views::desktops::choices;
         let open = self.panel() == Some(&What::Desktops);
         if !show && !open {
@@ -1741,11 +1769,11 @@ impl App {
             here: d.here,
             windows: d.windows.into_iter().map(|w| (app_of(st, &apps, &w), w)).map(|(app, w)| (w, app)).collect(),
         };
-        let all: Vec<Lane> = all.into_iter().enumerate().map(lane).collect();
-        if open && self.st.desktops == all {
+        let all: Vec<Lane> = view.all.into_iter().enumerate().map(lane).collect();
+        if open && self.st.desktops == all && self.st.desktops_blind == view.blind {
             return;
         }
-        self.st.desktops = all;
+        (self.st.desktops, self.st.desktops_blind) = (all, view.blind);
         let now = choices(&self.st);
         // What was chosen stays chosen. At first it is the window in front, or the desktop if it is empty.
         let kept = was.and_then(|w| now.iter().position(|c| *c == w));
@@ -1757,6 +1785,36 @@ impl App {
         self.dirty |= topic::VIEW;
         if !open {
             self.open(What::Desktops, Some(self.here()), None);
+        }
+    }
+    pub fn look_at_desktops(&mut self, show: bool) {
+        self.desks_asked += 1;
+        if show {
+            self.desks_show = Some(self.desks_asked);
+        }
+        self.desks.get_or_insert_with(|| jobs::Desks::new(&self.link)).ask(self.desks_asked);
+    }
+    /// The way to a desktop is over. Now somebody gets the keyboard, which nobody has had since the view closed.
+    fn reached(&mut self, g: &Going, there: bool) {
+        if !there {
+            self.say(tr("Windows did not allow it"), "");
+        }
+        if self.run.hands_off || self.shown.panel.is_some() {
+            return;
+        }
+        if there && g.window != 0 {
+            return wins::activate(g.window);
+        }
+        let front = wins::foreground();
+        let ours = self.screens.iter().any(|s| s.input == front);
+        if !ours && front != 0 && !wins::hidden(front) {
+            // Windows has chosen somebody already, or the user has.
+            return;
+        }
+        self.windows();
+        let back = Some(g.before).filter(|w| !there && *w != 0 && wins::exists(*w) && !wins::hidden(*w));
+        if let Some(w) = back.or_else(|| self.st.wins.iter().find(|w| !w.minimized).map(|w| w.hwnd)) {
+            wins::activate(w);
         }
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.

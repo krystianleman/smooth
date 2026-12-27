@@ -1,5 +1,5 @@
 //! Doing what was asked for.
-use crate::app::{App, Tick};
+use crate::app::{App, Going, Tick};
 use crate::jobs;
 use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
@@ -148,13 +148,12 @@ impl App {
                 if here && h == 0 {
                     return self.close(true);
                 }
+                // Closing forgets who had the keyboard. It is given to somebody once we are there, not on the way.
+                let before = self.before;
                 self.close(false);
-                if here {
-                    wins::activate(h);
-                } else {
-                    self.expect();
-                    jobs::go_to_desktop(&self.link, id, h);
-                }
+                let turn = smooth_platform::desktops::turn();
+                self.going = Some(Going { turn, window: h, before });
+                jobs::go_to_desktop(&self.link, turn, id, here, h);
             }
             Act::ShowDesktop => self.show_desktop(),
             Act::Szyfrowizer => {

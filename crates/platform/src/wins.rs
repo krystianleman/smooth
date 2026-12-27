@@ -132,8 +132,8 @@ fn owner_of(h: HWND) -> Owner {
 }
 
 /// The windows of all desktops, front to back, and whether each is hidden from this one.
-pub fn everywhere() -> Vec<(Win, bool)> {
-    let all = Lister::default().find(|h| {
+pub fn everywhere(lister: &Lister) -> Vec<(Win, bool)> {
+    let all = lister.find(|h| {
         // The empty frame of an app of the Store that sleeps.
         let asleep = || class(h) == "ApplicationFrameWindow" && unsafe { FindWindowExW(Some(h), None, w!("Windows.UI.Core.CoreWindow"), None) }.is_err();
         listed(h) && !(cloaked(h) && asleep())

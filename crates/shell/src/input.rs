@@ -1061,8 +1061,11 @@ impl App {
             Key::Desktops => {
                 if self.panel() == Some(&What::Desktops) {
                     self.close(true);
-                } else {
-                    crate::jobs::desktops(&self.link, true);
+                } else if self.desks_show.take().is_none() {
+                    // Pressed twice before there was an answer, it stays closed.
+                    self.going = None;
+                    smooth_platform::desktops::turn();
+                    self.look_at_desktops(true);
                 }
             }
             Key::Tray => {
@@ -1162,7 +1165,7 @@ impl App {
             VK_ESCAPE => return self.end_switch(true),
             VK_LEFT => return self.choose(-1),
             VK_RIGHT => return self.choose(1),
-            VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
+            VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }, 1.0),
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
                     wins::close(h);
@@ -1216,7 +1219,8 @@ impl App {
         }
         let to = match k {
             VK_UP | VK_DOWN => {
-                self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 });
+                // The name of a desktop stands a little higher than its windows.
+                self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }, 8.0);
                 return true;
             }
             VK_LEFT => (at + n - 1) % n,
@@ -1240,16 +1244,12 @@ impl App {
         self.dirty |= topic::VIEW;
         true
     }
-    /// One row up or down.
-    fn go_switcher(&mut self, dy: f32) {
+    /// One row up or down. What is not at least so much further is still the same row.
+    fn go_switcher(&mut self, dy: f32, least: f32) {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
-        let Some(here) = s.page.out.spots.get(self.st.selected).map(|s| s.r) else { return };
-        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
-            let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
-            d(&a.1.r).total_cmp(&d(&b.1.r))
-        });
-        if let Some((i, _)) = best {
+        let all: Vec<Rect> = s.page.out.spots.iter().map(|s| s.r).collect();
+        if let Some(i) = next_row(&all, self.st.selected, dy, least) {
             self.st.selected = i;
             self.dirty |= topic::VIEW;
         }
@@ -1379,6 +1379,14 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     }
 }
 
+/// The place in the nearest row in that direction, as straight above or below as possible.
+fn next_row(all: &[Rect], at: usize, dy: f32, least: f32) -> Option<usize> {
+    let here = *all.get(at)?;
+    let far = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
+    let there = all.iter().enumerate().filter(|(_, r)| (r.y - here.y) * dy > least);
+    there.min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|(i, _)| i)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1404,6 +1412,17 @@ mod tests {
         assert_eq!(answer(Some((&clips, 1)), &clips, 2, false), Answer::Move);
     }
 
+    #[test]
+    fn up_and_down_between_desktops_go_straight() {
+        use smooth_core::rect;
+        // Two desktops: a name and three windows each, the name three units higher.
+        let lane = |y: f32| [rect(0.0, y, 100.0, 30.0), rect(130.0, y + 3.0, 200.0, 150.0), rect(330.0, y + 3.0, 200.0, 150.0), rect(530.0, y + 3.0, 200.0, 150.0)];
+        let all = [lane(0.0), lane(170.0)].concat();
+        let go = |at, dy| next_row(&all, at, dy, 8.0);
+        assert_eq!([0, 1, 2, 3].map(|i| go(i, 1.0)), [Some(4), Some(5), Some(6), Some(7)]);
+        assert_eq!([4, 5, 6, 7].map(|i| go(i, -1.0)), [Some(0), Some(1), Some(2), Some(3)]);
+        assert_eq!((go(0, -1.0), go(1, -1.0), go(6, 1.0), go(9, 1.0)), (None, None, None, None));
+    }
     #[test]
     fn switcher_ignores_still_cursor_until_it_moves() {
         let mut origin = Some((500, 300));

@@ -350,6 +350,7 @@ Apps in the background = Alkalmazások a háttérben
 Switch windows = Ablakok váltása
 Task view = Feladatnézet
 Desktop {} = {}. asztal
+Windows does not say what is open here = A Windows nem árulja el, mi van itt nyitva
 Open a result as administrator = Eredmény megnyitása rendszergazdaként
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = Amíg egy rendszergazdaként futó ablak van elöl, a Windows magának tartja meg ezeket a billentyűket.
 Remove = Eltávolítás

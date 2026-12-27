@@ -349,6 +349,7 @@ Apps in the background = App in background
 Switch windows = Cambia finestra
 Task view = Visualizzazione attività
 Desktop {} = Desktop {}
+Windows does not say what is open here = Windows non dice cosa è aperto qui
 Open a result as administrator = Apri risultato come amministratore
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = Quando una finestra con privilegi di amministratore è in primo piano, Windows mantiene questi tasti.
 Remove = Rimuovi

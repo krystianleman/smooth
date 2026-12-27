@@ -350,6 +350,7 @@ Apps in the background = Aplikace na pozadí
 Switch windows = Přepínat okna
 Task view = Zobrazení úkolů
 Desktop {} = Plocha {}
+Windows does not say what is open here = Windows neříká, co je tu otevřené
 Open a result as administrator = Otevřít výsledek jako správce
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = Když je v popředí okno spuštěné jako správce, nechává si Windows tyto klávesy pro sebe.
 Remove = Odebrat

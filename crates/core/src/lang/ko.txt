@@ -351,6 +351,7 @@ Apps in the background = 백그라운드 앱
 Switch windows = 창 전환
 Task view = 작업 보기
 Desktop {} = 데스크톱 {}
+Windows does not say what is open here = 여기에 무엇이 열려 있는지 Windows가 알려주지 않습니다
 Open a result as administrator = 검색 결과를 관리자 권한으로 열기
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = 관리자 권한으로 실행 중인 창이 활성화되면 Windows가 이 키를 처리합니다.
 Remove = 제거

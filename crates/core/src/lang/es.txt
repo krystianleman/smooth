@@ -352,6 +352,7 @@ Apps in the background = Aplicaciones en segundo plano
 Switch windows = Cambiar de ventana
 Task view = Vista de tareas
 Desktop {} = Escritorio {}
+Windows does not say what is open here = Windows no indica qué hay abierto aquí
 Open a result as administrator = Abrir un resultado como administrador
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = Mientras una ventana ejecutada como administrador esté al frente, Windows se reserva estas teclas.
 Remove = Quitar

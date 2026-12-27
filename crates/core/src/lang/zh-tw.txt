@@ -352,6 +352,7 @@ Apps in the background = 背景應用程式
 Switch windows = 切換視窗
 Task view = 工作檢視
 Desktop {} = 桌面 {}
+Windows does not say what is open here = Windows 未提供此處開啟的內容
 Open a result as administrator = 以系統管理員身分開啟結果
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = 當以系統管理員身分執行的視窗位於最上層時，Windows 會保留這些按鍵，Smooth 無法使用。
 Remove = 移除

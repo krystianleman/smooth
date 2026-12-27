@@ -349,6 +349,7 @@ Apps in the background = Aplikacje w tle
 Switch windows = Przełączaj okna
 Task view = Widok zadań
 Desktop {} = Pulpit {}
+Windows does not say what is open here = Windows nie podaje, co jest tu otwarte
 Open a result as administrator = Otwórz wynik jako administrator
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = Gdy na wierzchu jest okno uruchomione jako administrator, Windows zatrzymuje te klawisze dla siebie.
 Remove = Usuń

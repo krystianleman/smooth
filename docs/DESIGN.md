@@ -194,7 +194,9 @@ back; Smooth only has to be there. The other ways to start it are not touched by
 - **Virtual desktops.** They live on in `ShellAppRuntime`, with their shortcuts (Ctrl+Win+D, F4 and the arrows), which we leave alone. Only the picture
   of them is missing, so Win+Tab opens ours. `platform/desktops.rs` reads which desktops there are from the registry and asks
   `IVirtualDesktopManager` where a hidden window is; an app that sleeps in the background is hidden too, but on this desktop. To go to one we
-  press Ctrl+Win+Left or Right as often as needed, and look after each time whether Windows followed. The interface inside Windows
+  press Ctrl+Win+Left or Right as often as needed, and look after each time whether Windows followed: the registry says so, or windows that were
+  hidden there are seen. One way at a time; a later choice ends an earlier one. Only at the end somebody gets the keyboard: the chosen window, or
+  whoever had it if Windows did not follow. What went wrong is in `desktops.txt` in the data folder, without names or titles. The interface inside Windows
   (`IVirtualDesktopManagerInternal`) would do it in one step, but its id and functions change from one build to the next, and a wrong guess there crashes.
 
 With `SMOOTH_TEST=1` nothing is changed that would reach beyond the desktop it runs on: no area, no keyboard hook, no place for minimised windows.

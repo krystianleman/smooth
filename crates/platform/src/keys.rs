@@ -358,6 +358,10 @@ pub fn next_desktop(right: bool) -> bool {
     let keys = [press(VK_CONTROL, false), press(VK_LWIN, false), arrow(false), arrow(true), press(VK_LWIN, true), press(VK_CONTROL, true)];
     unsafe { SendInput(&keys, size_of::<INPUT>() as i32) == keys.len() as u32 }
 }
+/// Is a key held down that would get in the way of a shortcut, or one that chooses things?
+pub fn choosing() -> bool {
+    busy() || unsafe { GetAsyncKeyState(VK_SPACE.0 as i32) } < 0
+}
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
     [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)

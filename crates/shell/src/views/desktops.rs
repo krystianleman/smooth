@@ -58,7 +58,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let g = grid(&lanes, ctx);
     let across = lanes.iter().copied().max().unwrap_or(0).clamp(1, g.cols);
     let high: f32 = lanes.iter().map(|n| g.lane(*n) + GAP).sum();
-    (2.0 * PAD + NAMES + 2.0 * EDGE + (across as f32 * g.w).max(220.0), 2.0 * PAD + (high - GAP).max(EMPTY))
+    (2.0 * PAD + NAMES + 2.0 * EDGE + (across as f32 * g.w).max(300.0), 2.0 * PAD + (high - GAP).max(EMPTY))
 }
 
 /// Everything that can be chosen, in the order in which it is drawn: a desktop itself, then its windows.
@@ -82,7 +82,8 @@ pub fn draw(ui: &mut Ui) {
         ui.text(&d.name, head.inset(10.0, 0.0), 13.0, 600, if d.here { c.accent } else { c.text });
         at += 1;
         if d.windows.is_empty() {
-            ui.text(tr("No windows"), inside.inset(8.0, 0.0), 12.0, 400, c.faint);
+            let unknown = st.desktops_blind && !d.here;
+            ui.text(if unknown { tr("Windows does not say what is open here") } else { tr("No windows") }, inside.inset(8.0, 0.0), 12.0, 400, c.faint);
         }
         for (i, (win, app)) in d.windows.iter().enumerate() {
             let r = rect(inside.x + (i % g.cols) as f32 * g.w, inside.y + (i / g.cols) as f32 * g.h, g.w, g.h);

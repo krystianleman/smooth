@@ -50,10 +50,10 @@ pub enum Msg {
     AppsChanged,
     /// What is pinned to the Windows taskbar.
     Pins(Vec<smooth_core::tasks::Shortcut>),
-    /// The virtual desktops, and whether to show them now.
-    Desktops(Vec<os::desktops::Desktop>, bool),
-    /// Windows did not go to the desktop that was chosen.
-    Stayed,
+    /// The virtual desktops, and which request this answers.
+    Desktops(u64, os::desktops::View),
+    /// The way to a desktop is over; `true` when Windows got there.
+    Arrived(u64, bool),
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
@@ -299,17 +299,32 @@ pub fn describe(link: &Link, exe: String) {
         link.send(Msg::Name(exe, name));
     });
 }
-pub fn desktops(link: &Link, show: bool) {
-    let link = link.clone();
-    thread("desktops", move || link.send(Msg::Desktops(os::desktops::list(), show)));
+/// Looks at the virtual desktops. One thread, so that answers come in order and a Windows that does not answer holds up only one; what
+/// was asked while it was busy is answered once.
+pub struct Desks(Sender<u64>);
+impl Desks {
+    pub fn new(link: &Link) -> Desks {
+        let (tx, rx) = channel();
+        let link = link.clone();
+        thread("desktops", move || {
+            let mut looker = os::desktops::Looker::default();
+            while let Ok(first) = rx.recv() {
+                let last = rx.try_iter().last().unwrap_or(first);
+                link.send(Msg::Desktops(last, looker.look()));
+            }
+        });
+        Desks(tx)
+    }
+    pub fn ask(&self, number: u64) {
+        let _ = self.0.send(number);
+    }
 }
-/// Go to a virtual desktop, and to a window there unless it is 0.
-pub fn go_to_desktop(link: &Link, id: u128, window: isize) {
+/// Go to a virtual desktop, unless it is `here`, and wait for a window there unless it is 0.
+pub fn go_to_desktop(link: &Link, turn: u64, id: u128, here: bool, window: isize) {
     let link = link.clone();
     thread("desktop", move || {
-        if !(if window == 0 { os::desktops::go(id) } else { os::desktops::go_to(id, window) }) {
-            link.send(Msg::Stayed);
-        }
+        let went = os::desktops::go(turn, id, here, window);
+        link.send(Msg::Arrived(turn, went == os::desktops::Went::There));
     });
 }
 pub fn recent(link: &Link) {

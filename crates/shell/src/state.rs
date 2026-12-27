@@ -453,6 +453,8 @@ pub struct State {
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
     pub desktops: Vec<Lane>,
+    /// Windows did not tell everything about them.
+    pub desktops_blind: bool,
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
@@ -538,6 +540,7 @@ impl State {
             wifi_ask: None,
             switch: vec![],
             desktops: vec![],
+            desktops_blind: false,
             monitor: 0,
             main: 0,
             claude_ready: false,

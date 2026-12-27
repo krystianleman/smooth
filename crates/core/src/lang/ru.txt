@@ -349,6 +349,7 @@ Apps in the background = Фоновые приложения
 Switch windows = Переключить окна
 Task view = Представление задач
 Desktop {} = Рабочий стол {}
+Windows does not say what is open here = Windows не сообщает, что здесь открыто
 Open a result as administrator = Открыть результат от имени администратора
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = Когда активно окно с правами администратора, Windows сама обрабатывает эти клавиши
 Remove = Удалить

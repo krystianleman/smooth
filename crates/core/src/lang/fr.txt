@@ -350,6 +350,7 @@ Apps in the background = Apps en arrière-plan
 Switch windows = Changer de fenêtre
 Task view = Affichage des tâches
 Desktop {} = Bureau {}
+Windows does not say what is open here = Windows n'indique pas ce qui est ouvert ici
 Open a result as administrator = Ouvrir un résultat en administrateur
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = Quand une fenêtre administrateur est au premier plan, Windows conserve ces touches.
 Remove = Retirer

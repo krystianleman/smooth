@@ -352,6 +352,7 @@ Apps in the background = Arka plandaki uygulamalar
 Switch windows = Pencereler arasında geçiş yap
 Task view = Görev görünümü
 Desktop {} = Masaüstü {}
+Windows does not say what is open here = Windows burada nelerin açık olduğunu bildirmiyor
 Open a result as administrator = Sonucu yönetici olarak aç
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = Yönetici olarak çalışan bir pencere ön plandayken bu tuşları Windows yönetir.
 Remove = Kaldır

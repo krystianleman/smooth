@@ -353,6 +353,7 @@ Apps in the background = Ứng dụng chạy nền
 Switch windows = Chuyển đổi cửa sổ
 Task view = Dạng xem tác vụ
 Desktop {} = Màn hình nền {}
+Windows does not say what is open here = Windows không cho biết ở đây đang mở gì
 Open a result as administrator = Mở kết quả với quyền quản trị viên
 While a window that runs as administrator is in front, Windows keeps these keys to itself. = Khi cửa sổ chạy với quyền quản trị viên ở phía trước, Windows giữ các phím này cho riêng mình.
 Remove = Xóa
