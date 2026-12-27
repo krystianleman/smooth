@@ -97,6 +97,7 @@ pub fn place(bar: Option<(bool, (i32, i32, i32, i32))>, hides: bool) {
         d.bar = bar.map(|(top, (l, t, r, b))| (if top { appbars::TOP } else { appbars::BOTTOM }, [l, t, r, b]));
         d.hides = hides;
     });
+    crate::tray::stand_there();
 }
 pub fn busy(on: bool) {
     desk(|d| d.busy = on);

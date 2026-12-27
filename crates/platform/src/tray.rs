@@ -473,13 +473,14 @@ unsafe fn lend_tasks(h: HWND) -> isize {
 
 const RAISE: usize = 1;
 
-/// Be where the taskbar is, for programs that put something next to it. Nobody sees this window.
-unsafe fn stand_there(h: HWND) {
+/// Be where the taskbar is, for programs that put something next to it. Nobody sees this window. Any thread may ask for it.
+pub(crate) fn stand_there() {
+    let h = hwnd(WINDOW.load(Relaxed));
     let mut now = RECT::default();
     let [l, t, r, b] = crate::desk::bar().unwrap_or_default();
     unsafe {
         if GetWindowRect(h, &mut now).is_ok() && [now.left, now.top, now.right, now.bottom] != [l, t, r, b] {
-            let _ = SetWindowPos(h, None, l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = SetWindowPos(h, None, l, t, r - l, b - t, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
         }
     }
 }
@@ -532,7 +533,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_TIMER => {
                 if crate::desk::shell() {
                     crate::desk::look_after();
-                    stand_there(h);
+                    stand_there();
                 }
                 let bar = lend_tasks(h);
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
@@ -606,6 +607,10 @@ pub fn start(post: Post<Event>) {
         });
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         WINDOW.store(id(h), Relaxed);
+        if crate::desk::shell() {
+            // The bar may have found its place before there was this window.
+            stand_there();
+        }
         SetTimer(Some(h), RAISE, 2000, None);
         let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
         let mut m = MSG::default();
