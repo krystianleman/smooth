@@ -328,7 +328,7 @@ impl Default for General {
 impl Default for Look {
     fn default() -> Self {
         Self {
-            theme: Theme::Auto,
+            theme: Theme::Dark,
             glass: Glass::Live,
             tint: 0.62,
             accent: String::new(),
@@ -495,6 +495,11 @@ mod tests {
         assert!(!saved.bar.magnify);
     }
 
+    #[test]
+    fn dark_unless_chosen_otherwise() {
+        assert_eq!(Config::parse("").look.theme, Theme::Dark);
+        assert_eq!(Config::parse("[look]\ntheme = \"auto\"").look.theme, Theme::Auto);
+    }
     #[test]
     fn round_trip() {
         let mut c = Config::default();

@@ -571,3 +571,4 @@ Could not be checked = 无法检查
 Yes, apply = 是，应用
 These change Windows itself. What is applied here can be undone here. = 这些项目会更改 Windows 本身。在此应用的更改也可以在此撤销。
 Update Windows now = 更新 Windows
+Windows and its apps follow = Windows 及其应用也会切换

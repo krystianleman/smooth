@@ -571,3 +571,4 @@ Could not be checked = No se pudo comprobar
 Yes, apply = Sí, aplicar
 These change Windows itself. What is applied here can be undone here. = Esto cambia el propio Windows. Lo que se aplica aquí se puede deshacer aquí.
 Update Windows now = Actualizar Windows
+Windows and its apps follow = Windows y sus aplicaciones también cambian

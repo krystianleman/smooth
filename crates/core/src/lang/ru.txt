@@ -568,3 +568,4 @@ Could not be checked = Не удалось проверить
 Yes, apply = Да, применить
 These change Windows itself. What is applied here can be undone here. = Это меняет сам Windows. Применённое здесь можно здесь же отменить.
 Update Windows now = Обновить Windows
+Windows and its apps follow = Windows и его приложения тоже переключатся

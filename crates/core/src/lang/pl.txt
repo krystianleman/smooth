@@ -568,3 +568,4 @@ Could not be checked = Nie udało się sprawdzić
 Yes, apply = Tak, zastosuj
 These change Windows itself. What is applied here can be undone here. = To zmienia sam Windows. Co tu zastosujesz, możesz tu też cofnąć.
 Update Windows now = Aktualizuj teraz
+Windows and its apps follow = Windows i jego aplikacje też się przełączą

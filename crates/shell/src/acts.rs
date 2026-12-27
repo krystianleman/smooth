@@ -416,6 +416,16 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => self.set(|c| f(c)),
+            Act::Theme(t) => {
+                self.set(|c| c.look.theme = t);
+                if !self.st.system.is_empty() && !self.run.hands_off && !self.run.trial {
+                    jobs::windows_theme(match t {
+                        smooth_core::config::Theme::Dark => Some(true),
+                        smooth_core::config::Theme::Light => Some(false),
+                        smooth_core::config::Theme::Auto => None,
+                    });
+                }
+            }
             Act::System(i, mode) => self.change_system(i, mode),
             Act::SystemNo => {
                 self.st.system_sure = None;

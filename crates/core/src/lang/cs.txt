@@ -569,3 +569,4 @@ Could not be checked = Nepodařilo se zjistit
 Yes, apply = Ano, použít
 These change Windows itself. What is applied here can be undone here. = Toto mění samotný Windows. Co zde použijete, lze zde i vrátit.
 Update Windows now = Aktualizovat Windows
+Windows and its apps follow = Windows a jeho aplikace se přepnou také

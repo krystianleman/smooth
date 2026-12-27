@@ -569,3 +569,4 @@ Could not be checked = Vérification impossible
 Yes, apply = Oui, appliquer
 These change Windows itself. What is applied here can be undone here. = Ceci modifie Windows lui-même. Ce qui est appliqué ici peut être annulé ici.
 Update Windows now = Mettre à jour Windows
+Windows and its apps follow = Windows et ses applications suivent

@@ -227,7 +227,9 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Look => {
             l.section(tr("Glass"));
-            l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
+            let themes = [(tr("Dark"), Theme::Dark), (tr("Light"), Theme::Light), (tr("Like Windows"), Theme::Auto)];
+            let too = if st.system.is_empty() { "" } else { tr("Windows and its apps follow") };
+            l.choose(tr("Theme"), too, &themes.map(|(n, t)| (n.to_string(), cfg.look.theme == t, Act::Theme(t))));
             l.pick(
                 tr("Background"),
                 tr("Live blurs what is behind; wallpaper costs less"),

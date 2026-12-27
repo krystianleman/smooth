@@ -167,15 +167,59 @@ pub fn typed_languages() -> Vec<String> {
     let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
     all.iter().take(n.max(0) as usize).map(|k| language_name(k.0 as usize as u16)).collect()
 }
+const THEMES: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+/// The theme of apps, and of Windows itself: 1 is light.
+const LIGHT: [&str; 2] = ["AppsUseLightTheme", "SystemUsesLightTheme"];
+
+/// Two values as a line of text, and back. One that is not there is `-`.
+fn themes_text(v: [Option<u32>; 2]) -> String {
+    v.map(|v| v.map_or("-".into(), |v| v.to_string())).join(" ")
+}
+fn themes_read(s: &str) -> Option<[Option<u32>; 2]> {
+    let mut v = s.split_whitespace().map(|w| if w == "-" { Some(None) } else { w.parse().ok().filter(|v| *v < 2).map(Some) });
+    let two = [v.next()??, v.next()??];
+    v.next().is_none().then_some(two)
+}
+/// Give Windows and its apps this theme, or with `None` the one they had before the first time. Waits for other programs, so not for the
+/// thread of the interface.
+pub fn set_windows_theme(dark: Option<bool>) {
+    let note = data_dir().join("windows_theme.txt");
+    let before = std::fs::read_to_string(&note).ok().and_then(|s| themes_read(&s));
+    let to = match (dark, before) {
+        (None, None) => return,
+        (None, Some(b)) => b,
+        (Some(d), b) => {
+            let now = LIGHT.map(|n| reg_u32(HKEY_CURRENT_USER, THEMES, n));
+            // Nothing is changed that could not be put back.
+            if b.is_none() && smooth_core::store::write_atomic(&note, themes_text(now).as_bytes()).is_err() {
+                return;
+            }
+            [Some(!d as u32); 2]
+        }
+    };
+    let mut done = true;
+    for (name, v) in LIGHT.into_iter().zip(to) {
+        match v {
+            Some(v) => done &= reg_set_u32(HKEY_CURRENT_USER, THEMES, name, v).is_ok(),
+            None => reg_delete(HKEY_CURRENT_USER, THEMES, name),
+        }
+    }
+    if dark.is_none() && done {
+        let _ = std::fs::remove_file(&note);
+    }
+    let what = HSTRING::from("ImmersiveColorSet");
+    unsafe {
+        SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(what.as_ptr() as isize), SMTO_ABORTIFHUNG, 200, None);
+    }
+}
 pub fn system_look() -> SystemLook {
-    const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {
         let mut anim = BOOL(1);
         let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut anim as *mut _ as _), Default::default());
         let h24 = reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sShortTime").is_none_or(|f| f.contains('H'));
         SystemLook {
-            dark: reg_u32(HKEY_CURRENT_USER, P, "SystemUsesLightTheme") != Some(1),
-            transparency: reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
+            dark: reg_u32(HKEY_CURRENT_USER, THEMES, "SystemUsesLightTheme") != Some(1),
+            transparency: reg_u32(HKEY_CURRENT_USER, THEMES, "EnableTransparency") != Some(0),
             animations: anim.as_bool(),
             h24,
             language: smooth_core::i18n::detect(&ui_language()),
@@ -394,6 +438,17 @@ pub fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_themes_of_windows_are_remembered() {
+        use super::{themes_read, themes_text};
+        for v in [[Some(1), Some(0)], [None, Some(1)], [None, None]] {
+            assert_eq!(themes_read(&themes_text(v)), Some(v));
+        }
+        // Whatever else is in the file is not written to the registry.
+        for bad in ["", "1", "1 2", "1 0 1", "x -"] {
+            assert_eq!(themes_read(bad), None, "{bad}");
+        }
+    }
     #[test]
     fn knows_the_language_of_windows() {
         let name = super::ui_language();

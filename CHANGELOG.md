@@ -17,6 +17,7 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Better
 
+- Dark is the theme to begin with. Light and “Like Windows” are in the settings as before, and what you have chosen stays.
 - The islands for memory, processor, graphics card, disks and network keep their width, whatever they show. The bar no longer moves when a
   number gets longer, from 90% to 100% for example.
 - Bars of other programs keep their place at the edge of the screen when Smooth starts. Now and then one lost it, and maximised windows went

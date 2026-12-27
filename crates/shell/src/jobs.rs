@@ -321,6 +321,16 @@ impl Desks {
         let _ = self.0.send(number);
     }
 }
+/// One after the other, so that the last choice is the one that stays.
+pub fn windows_theme(dark: Option<bool>) {
+    static SETTER: std::sync::OnceLock<Sender<Option<bool>>> = std::sync::OnceLock::new();
+    let setter = SETTER.get_or_init(|| {
+        let (tx, rx) = channel();
+        thread("theme", move || rx.into_iter().for_each(os::util::set_windows_theme));
+        tx
+    });
+    let _ = setter.send(dark);
+}
 /// Go to a virtual desktop, unless it is `here`, and wait for a window there unless it is 0.
 pub fn go_to_desktop(link: &Link, turn: u64, id: u128, here: bool, window: isize) {
     let link = link.clone();

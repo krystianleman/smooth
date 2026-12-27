@@ -570,3 +570,4 @@ Could not be checked = 확인하지 못했습니다
 Yes, apply = 예, 적용
 These change Windows itself. What is applied here can be undone here. = 이 항목들은 Windows 자체를 바꿉니다. 여기서 적용한 것은 여기서 되돌릴 수 있습니다.
 Update Windows now = Windows 업데이트
+Windows and its apps follow = Windows와 앱도 함께 바뀝니다

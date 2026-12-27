@@ -191,6 +191,8 @@ pub enum Act {
     /// Otwórz okno SzyfroWizera.
     Szyfrowizer,
     CloseWindow(isize),
+    /// The theme here and, where Smooth looks after Windows too, there.
+    Theme(smooth_core::config::Theme),
     /// Ask a script, or start a program, of the list for the settings.
     System(usize, smooth_core::system::Mode),
     /// Rather not.
