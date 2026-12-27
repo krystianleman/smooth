@@ -3,6 +3,21 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.1
+
+This version comes from a fork, github.com/krystianleman/smooth, and looks for new versions there.
+
+### New
+
+- An island for the graphics card shows how busy it is. With two cards it is the busier one, and its panel shows both. Turn it on under
+  Settings → Bar → Islands.
+- While SzyfroWizer has work, its progress is an island of the bar instead of a window next to it.
+
+### Better
+
+- Processor, memory, disks, graphics card and network show the average of the last five seconds, twice a second, so they are calmer.
+- The disk island shows the disk that is busiest, with its letter.
+
 ## 0.6.0
 
 ### New
