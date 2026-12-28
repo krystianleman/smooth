@@ -59,7 +59,7 @@ pub fn find(arke: &str, argus: &str, unigetui: &str) -> Found {
         // `test`: tam na razie stoi nasza przenośna Arke.
         arke: pick(arke, [near(r"Arke\app\arke.exe"), near(r"Arke\test\arke.exe"), under("LOCALAPPDATA", r"Programs\Arke\arke.exe"), under("ProgramFiles", r"Arke\arke.exe")].into_iter().flatten()),
         argus: pick(argus, [near(r"Argus\app\argus.exe"), under("ProgramFiles", r"Argus\argus.exe"), under("LOCALAPPDATA", r"Argus\argus.exe")].into_iter().flatten()),
-        unigetui: pick(unigetui, [under("LOCALAPPDATA", r"Programs\UniGetUI\UniGetUI.exe"), under("ProgramFiles", r"UniGetUI\UniGetUI.exe")].into_iter().flatten()),
+        unigetui: pick(unigetui, [near(r"UniGetUI\app\UniGetUI.exe"), under("LOCALAPPDATA", r"Programs\UniGetUI\UniGetUI.exe"), under("ProgramFiles", r"UniGetUI\UniGetUI.exe")].into_iter().flatten()),
     }
 }
 
