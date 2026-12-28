@@ -190,6 +190,8 @@ pub enum Act {
     ShowDesktop,
     /// Otwórz okno SzyfroWizera.
     Szyfrowizer,
+    /// Arke, a bez niej Eksplorator.
+    Files,
     /// Argus, a bez niego Menedżer zadań.
     TaskManager,
     /// Otwórz UniGetUI na stronie aktualizacji.

@@ -1124,7 +1124,13 @@ impl App {
             VK_G => "ms-gamebar:",
             VK_I => "ms-settings:",
             VK_P => "DisplaySwitch.exe",
-            VK_E => "explorer.exe",
+            VK_E => {
+                self.close(false);
+                let exe = smooth_platform::tools::files(self.st.tools.arke.as_deref());
+                return util::thread("open", move || {
+                    util::run(&exe, "", false);
+                });
+            }
             VK_R => {
                 self.close(false);
                 return util::thread("run", || {

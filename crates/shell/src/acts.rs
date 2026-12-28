@@ -159,6 +159,10 @@ impl App {
             Act::Szyfrowizer => {
                 let _ = self.to.szyfrowizer.send(smooth_platform::szyfrowizer::Cmd::Press);
             }
+            Act::Files => {
+                let exe = smooth_platform::tools::files(self.st.tools.arke.as_deref());
+                self.act(Act::Url(exe), at);
+            }
             Act::TaskManager => {
                 let exe = smooth_platform::tools::task_manager(self.st.tools.argus.as_deref());
                 self.act(Act::Url(exe), at);

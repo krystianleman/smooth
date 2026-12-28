@@ -157,6 +157,7 @@ pub struct Config {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tools {
+    pub arke: String,
     pub argus: String,
     pub unigetui: String,
 }

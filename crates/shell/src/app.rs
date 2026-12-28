@@ -2306,7 +2306,7 @@ impl App {
     fn watch_tools(&self) {
         let t = &self.st.cfg.tools;
         let count = self.st.cfg.bar.order.contains(&Island::Updates);
-        let _ = self.to.tools.send(os::tools::Cmd::Watch { argus: t.argus.clone(), unigetui: t.unigetui.clone(), count });
+        let _ = self.to.tools.send(os::tools::Cmd::Watch { arke: t.arke.clone(), argus: t.argus.clone(), unigetui: t.unigetui.clone(), count });
     }
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
         let was = self.st.cfg.clone();

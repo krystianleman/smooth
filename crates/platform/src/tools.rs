@@ -1,4 +1,4 @@
-//! Programy obok paska: Argus (menedżer zadań), UniGetUI i liczba aktualizacji z winget.
+//! Programy obok paska: Arke (pliki), Argus (menedżer zadań), UniGetUI i liczba aktualizacji z winget.
 //!
 //! Żaden z nich nie jest częścią Smooth: pasek tylko je znajduje i uruchamia, więc pasuje każda ich wersja.
 use crate::util::thread;
@@ -14,6 +14,7 @@ use windows::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_W
 /// Gdzie są; `None`, gdy programu nie ma.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Found {
+    pub arke: Option<String>,
     pub argus: Option<String>,
     pub unigetui: Option<String>,
 }
@@ -26,7 +27,7 @@ pub enum News {
 
 pub enum Cmd {
     /// Ścieżki z ustawień (puste: szukaj sam) i czy liczyć aktualizacje.
-    Watch { argus: String, unigetui: String, count: bool },
+    Watch { arke: String, argus: String, unigetui: String, count: bool },
     /// Ktoś właśnie otworzył UniGetUI, więc liczba zaraz może być inna.
     Soon,
 }
@@ -50,11 +51,14 @@ fn under(var: &str, rest: &str) -> Option<PathBuf> {
     std::env::var_os(var).map(|v| PathBuf::from(v).join(rest))
 }
 
-pub fn find(argus: &str, unigetui: &str) -> Found {
+pub fn find(arke: &str, argus: &str, unigetui: &str) -> Found {
     // Obok folderu Smooth, jak `E:\Programy\smooth` i `E:\Programy\Argus`.
     let beside = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.to_path_buf()));
+    let near = |rest: &str| beside.as_ref().map(|p| p.join(rest));
     Found {
-        argus: pick(argus, [beside.map(|p| p.join(r"Argus\app\argus.exe")), under("ProgramFiles", r"Argus\argus.exe"), under("LOCALAPPDATA", r"Argus\argus.exe")].into_iter().flatten()),
+        // `test`: tam na razie stoi nasza przenośna Arke.
+        arke: pick(arke, [near(r"Arke\app\arke.exe"), near(r"Arke\test\arke.exe"), under("LOCALAPPDATA", r"Programs\Arke\arke.exe"), under("ProgramFiles", r"Arke\arke.exe")].into_iter().flatten()),
+        argus: pick(argus, [near(r"Argus\app\argus.exe"), under("ProgramFiles", r"Argus\argus.exe"), under("LOCALAPPDATA", r"Argus\argus.exe")].into_iter().flatten()),
         unigetui: pick(unigetui, [under("LOCALAPPDATA", r"Programs\UniGetUI\UniGetUI.exe"), under("ProgramFiles", r"UniGetUI\UniGetUI.exe")].into_iter().flatten()),
     }
 }
@@ -62,6 +66,11 @@ pub fn find(argus: &str, unigetui: &str) -> Found {
 /// Argus, a gdy go (już) nie ma, Menedżer zadań Windows.
 pub fn task_manager(argus: Option<&str>) -> String {
     argus.filter(|p| std::path::Path::new(p).is_file()).unwrap_or("taskmgr.exe").into()
+}
+
+/// Arke, a gdy jej (już) nie ma, Eksplorator.
+pub fn files(arke: Option<&str>) -> String {
+    arke.filter(|p| std::path::Path::new(p).is_file()).unwrap_or("explorer.exe").into()
 }
 
 /// `None`, gdy winget nie odpowiedział.
@@ -92,17 +101,17 @@ fn upgrades() -> Option<usize> {
 pub fn start(post: Post<News>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     thread("tools", move || {
-        let (mut argus, mut unigetui, mut count) = (String::new(), String::new(), false);
+        let (mut arke, mut argus, mut unigetui, mut count) = (String::new(), String::new(), String::new(), false);
         let mut was = None;
         let mut next = Instant::now() + FIRST;
         loop {
             match rx.recv_timeout(Duration::from_secs(30)) {
-                Ok(Cmd::Watch { argus: a, unigetui: u, count: c }) => (argus, unigetui, count) = (a, u, c),
+                Ok(Cmd::Watch { arke: f, argus: a, unigetui: u, count: c }) => (arke, argus, unigetui, count) = (f, a, u, c),
                 Ok(Cmd::Soon) => next = Instant::now() + AFTER_OPEN,
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
-            let now = find(&argus, &unigetui);
+            let now = find(&arke, &argus, &unigetui);
             if was.as_ref() != Some(&now) {
                 was = Some(now.clone());
                 post(News::Found(now));
@@ -157,6 +166,8 @@ mod tests {
         for none in [None, Some(r"Z:\nie\ma\argus.exe")] {
             assert_eq!(task_manager(none), "taskmgr.exe");
         }
+        assert_eq!(files(Some(&here)), here);
+        assert_eq!(files(None), "explorer.exe");
         // Zła ścieżka z ustawień nie jest zastępowana zgadywaniem.
         assert_eq!(pick(r"Z:\nie\ma.exe", [PathBuf::from(&here)]), None);
         assert_eq!(pick("  ", [PathBuf::from(&here)]), Some(here));
