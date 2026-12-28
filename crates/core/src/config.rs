@@ -108,6 +108,8 @@ pub enum Island {
     /// Postęp zadań SzyfroWizera; bez zadania jej nie ma.
     Szyfrowizer,
     Gpu,
+    /// Ile programów ma nowszą wersję; przy zerze jej nie ma.
+    Updates,
 }
 
 impl Island {
@@ -127,6 +129,7 @@ impl Island {
         Island::ShowDesktop,
         Island::Szyfrowizer,
         Island::Gpu,
+        Island::Updates,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -147,6 +150,15 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub tools: Tools,
+}
+
+/// Programy obok paska. Pusta ścieżka: Smooth szuka sam.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tools {
+    pub argus: String,
+    pub unigetui: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -440,6 +452,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            tools: section(&t, "tools"),
         };
         c.repair();
         c
@@ -561,6 +574,14 @@ mod tests {
         let copy = p.with_extension("broken.toml");
         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+    }
+    #[test]
+    fn tools_and_the_island_of_updates_are_kept() {
+        let mut c = Config::parse("[tools]\nargus = 'C:\\a.exe'\n");
+        assert_eq!((c.tools.argus.as_str(), c.tools.unigetui.as_str()), ("C:\\a.exe", ""));
+        assert!(!c.bar.order.contains(&Island::Updates));
+        c.bar.order.push(Island::Updates);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]
     fn values_are_clamped() {

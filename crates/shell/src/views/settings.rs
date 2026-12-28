@@ -197,6 +197,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ShowDesktop => tr("Show desktop"),
         Island::Szyfrowizer => "SzyfroWizer",
         Island::Gpu => "GPU",
+        Island::Updates => tr("Program updates"),
     }
 }
 

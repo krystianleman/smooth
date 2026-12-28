@@ -37,6 +37,7 @@ pub enum Msg {
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     /// Widżet SzyfroWizera, gdy trwa w nim zadanie.
     Szyfrowizer(Option<os::szyfrowizer::Jobs>),
+    Tools(os::tools::News),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,

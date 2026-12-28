@@ -7,6 +7,10 @@ those who use Smooth: what they will notice, in plain words.
 
 ### New
 
+- With Argus on the computer, “Task Manager” in the menu and in the search opens it, and the panels of memory, processor, graphics, disks and
+  network have a button for it. Without it everything is as before.
+- An island “Program updates” tells how many programs winget can update, and is not there when there are none. It and “Program updates” in the
+  menu open UniGetUI, where it is installed.
 - `smooth --shell` runs Smooth in the place of Explorer, for a program that watches over it and can bring Explorer back. It keeps maximised windows
   off the bar, finds room for the bars of other programs, and answers Win+D, Win+E, Win+R and the volume keys. The menu of the bar then has
   “Back to Windows”. Nothing changes for those who start Smooth as before.

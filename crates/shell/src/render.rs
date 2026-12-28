@@ -86,12 +86,17 @@ pub fn run(args: &[String]) -> Result<()> {
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
+    // Panele liczników z przyciskiem Argusa.
+    if name.starts_with("widget-") {
+        st.tools.argus = Some("argus.exe".into());
+    }
     Some(vec![match name {
         "bar" => return Some(vec![]),
         // Wszystkie liczniki obok siebie, z zadaniem w SzyfroWizerze.
         "bar-meters" => {
             st.cfg.bar.disk = smooth_core::config::DiskShows::Activity;
-            st.cfg.bar.order = vec![Island::Cpu, Island::Gpu, Island::Disk, Island::Memory, Island::Network, Island::Szyfrowizer, Island::Status, Island::Pill, Island::Apps];
+            st.cfg.bar.order = vec![Island::Cpu, Island::Gpu, Island::Disk, Island::Memory, Island::Network, Island::Szyfrowizer, Island::Updates, Island::Status, Island::Pill, Island::Apps];
+            st.updates = 12;
             st.szyfrowizer = os::szyfrowizer::Jobs::parse("SzyfroWizer: Zdjęcia z wakacji.szw 43%, Inna czeka");
             return Some(vec![]);
         }

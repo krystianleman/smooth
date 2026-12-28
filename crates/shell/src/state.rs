@@ -190,6 +190,10 @@ pub enum Act {
     ShowDesktop,
     /// Otwórz okno SzyfroWizera.
     Szyfrowizer,
+    /// Argus, a bez niego Menedżer zadań.
+    TaskManager,
+    /// Otwórz UniGetUI na stronie aktualizacji.
+    Updates,
     CloseWindow(isize),
     /// The theme here and, where Smooth looks after Windows too, there.
     Theme(smooth_core::config::Theme),
@@ -418,6 +422,10 @@ pub struct State {
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
     pub szyfrowizer: Option<os::szyfrowizer::Jobs>,
+    /// Znalezione programy obok paska.
+    pub tools: os::tools::Found,
+    /// Ile programów ma nowszą wersję.
+    pub updates: usize,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -515,6 +523,8 @@ impl State {
             cpu: Default::default(),
             traffic: Default::default(),
             szyfrowizer: None,
+            tools: Default::default(),
+            updates: 0,
             top: vec![],
             notes: vec![],
             notes_denied: false,

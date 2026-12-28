@@ -130,6 +130,7 @@ pub struct Services {
     pub power: Sender<power::Pick>,
     pub stats: Sender<StatsAsk>,
     pub szyfrowizer: Sender<os::szyfrowizer::Cmd>,
+    pub tools: Sender<os::tools::Cmd>,
     pub clips: Sender<()>,
     pub loader: Loader,
 }
@@ -311,6 +312,7 @@ impl App {
             power: power::schemes(link.post(Msg::Schemes)),
             stats: jobs::stats(&link),
             szyfrowizer: os::szyfrowizer::start(link.post(Msg::Szyfrowizer)),
+            tools: os::tools::start(link.post(Msg::Tools)),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
         };
@@ -391,6 +393,7 @@ impl App {
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
+        a.watch_tools();
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
         a.wallpaper();
@@ -1072,6 +1075,14 @@ impl App {
             Msg::Szyfrowizer(j) => {
                 st.szyfrowizer = j;
                 self.dirty |= topic::SZYFROWIZER;
+            }
+            Msg::Tools(os::tools::News::Found(found)) => {
+                st.tools = found;
+                self.dirty |= topic::VIEW | topic::UPDATES;
+            }
+            Msg::Tools(os::tools::News::Updates(n)) => {
+                st.updates = n;
+                self.dirty |= topic::UPDATES;
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Dragged => self.drag_on(),
@@ -2291,6 +2302,12 @@ impl App {
     // Settings and files.
 
     /// Change the settings and do whatever follows from the change.
+    /// Czego szukać obok paska; aktualizacje liczy się tylko dla wyspy, która jest na pasku.
+    fn watch_tools(&self) {
+        let t = &self.st.cfg.tools;
+        let count = self.st.cfg.bar.order.contains(&Island::Updates);
+        let _ = self.to.tools.send(os::tools::Cmd::Watch { argus: t.argus.clone(), unigetui: t.unigetui.clone(), count });
+    }
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
         let was = self.st.cfg.clone();
         f(&mut self.st.cfg);
@@ -2301,6 +2318,9 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if was.tools != now.tools || was.bar.order.contains(&Island::Updates) != now.bar.order.contains(&Island::Updates) {
+            self.watch_tools();
+        }
         if was.look != now.look || was.general.language != now.general.language {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);

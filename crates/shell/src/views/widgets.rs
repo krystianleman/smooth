@@ -27,10 +27,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
-            Island::Gpu => (340.0, PAD * 2.0 + 30.0 + st.stats.gpus.len().max(1) as f32 * 92.0 - 12.0),
-            Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
-            Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
+            Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0 + argus_height(st)),
+            Island::Gpu => (340.0, PAD * 2.0 + 30.0 + st.stats.gpus.len().max(1) as f32 * 92.0 - 12.0 + argus_height(st)),
+            Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0 + argus_height(st)),
+            Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0 + argus_height(st)),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
@@ -42,6 +42,15 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             _ => (300.0, 200.0),
         },
         _ => (300.0, 200.0),
+    }
+}
+
+/// Miejsce na przycisk Argusa pod panelem licznika.
+fn argus_height(st: &State) -> f32 {
+    if st.tools.argus.is_some() {
+        44.0
+    } else {
+        0.0
     }
 }
 
@@ -68,6 +77,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Widget(i) => *i,
         _ => return,
     };
+    if argus_height(st) > 0.0 && matches!(i, Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network) {
+        let foot = a.cut_bottom(34.0);
+        a.cut_bottom(10.0);
+        ui.button(foot, None, "Argus", Kind::Normal, Act::TaskManager);
+    }
     match i {
         Island::Memory => {
             let s = &st.stats;

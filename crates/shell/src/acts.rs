@@ -159,6 +159,19 @@ impl App {
             Act::Szyfrowizer => {
                 let _ = self.to.szyfrowizer.send(smooth_platform::szyfrowizer::Cmd::Press);
             }
+            Act::TaskManager => {
+                let exe = smooth_platform::tools::task_manager(self.st.tools.argus.as_deref());
+                self.act(Act::Url(exe), at);
+            }
+            Act::Updates => match self.st.tools.unigetui.clone() {
+                Some(exe) => {
+                    self.expect();
+                    self.close(false);
+                    util::thread("open", move || smooth_platform::tools::open_updates(&exe));
+                    let _ = self.to.tools.send(smooth_platform::tools::Cmd::Soon);
+                }
+                None => self.say(tr("Program updates"), tr("UniGetUI is not installed")),
+            },
             Act::CloseWindow(h) => {
                 wins::close(h);
                 self.st.wins.retain(|x| x.hwnd != h);

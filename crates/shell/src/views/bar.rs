@@ -86,7 +86,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             Island::Ai if st.cfg.ai.detail == Detail::Rings => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             // Na wyspie nazwa jest skrócona.
-            Island::Szyfrowizer => Some(s.detail.clone()),
+            Island::Szyfrowizer | Island::Updates => Some(s.detail.clone()),
             _ => None,
         };
     }
@@ -128,6 +128,7 @@ fn detail(st: &State, i: Island) -> String {
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Szyfrowizer => st.szyfrowizer.as_ref().map_or(String::new(), |j| j.all.clone()),
+        Island::Updates => format!("{}: {}", tr("Program updates"), st.updates),
         _ => String::new(),
     }
 }
@@ -168,6 +169,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Szyfrowizer => Some((super::settings::island_name(i).into(), Act::Szyfrowizer)),
+        Island::Updates => Some((super::settings::island_name(i).into(), Act::Updates)),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -308,6 +310,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::Szyfrowizer if st.szyfrowizer.is_none() => return,
+        Island::Updates if st.updates == 0 => return,
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
@@ -496,6 +499,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(7.0);
                 f.text(&format!("+{}", j.more), 12.0, 600, c.dim);
             }
+        }
+        Island::Updates => {
+            f.icon(g::DOWNLOAD, 14.0, c.accent);
+            f.gap(7.0);
+            f.text(&st.updates.to_string(), 13.0, 600, c.text);
         }
         Island::Wallpaper => {
             f.x = 5.0;
